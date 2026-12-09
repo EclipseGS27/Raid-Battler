@@ -1,0 +1,211 @@
+// Animated characters: party members (KayKit adventurers) and skeleton adds.
+import * as THREE from 'three';
+import { makeHero, makeSkeleton } from './assets.js';
+import { makeLabel } from './fx.js';
+import { CLASSES } from '../config.js';
+
+const HERO_SCALE = 0.74;
+const ringGeo = (() => { const g = new THREE.RingGeometry(0.42, 0.55, 32); g.rotateX(-Math.PI / 2); return g; })();
+const shadowGeo = (() => { const g = new THREE.CircleGeometry(0.5, 24); g.rotateX(-Math.PI / 2); return g; })();
+const bubbleGeo = new THREE.IcosahedronGeometry(0.95, 2);
+
+function crownMesh() {
+  const g = new THREE.Group();
+  const m = new THREE.MeshBasicMaterial({ color: 0xffd04d });
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.12, 12, 1, true), m);
+  g.add(band);
+  for (let i = 0; i < 5; i++) {
+    const s = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.22, 4), m);
+    const a = (i / 5) * Math.PI * 2; s.position.set(Math.cos(a) * 0.28, 0.15, Math.sin(a) * 0.28); g.add(s);
+  }
+  return g;
+}
+
+export class Hero {
+  constructor(scene, member) {
+    this.scene = scene;
+    this.member = member;
+    this.cls = member.cls;
+    this.group = new THREE.Group();
+    const h = makeHero(member.cls);
+    this.model = h?.root ?? new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.9), new THREE.MeshStandardMaterial({ color: CLASSES[member.cls].color }));
+    this.model.scale.setScalar(HERO_SCALE);
+    this.mixer = h?.mixer;
+    this.clips = h?.clips ?? {};
+    this.actions = {};
+    this.current = null;
+    this.group.add(this.model);
+    const col = new THREE.Color(CLASSES[member.cls].color);
+    this.ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95, depthWrite: false }));
+    this.ring.position.y = 0.06;
+    this.group.add(this.ring);
+    const sh = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false }));
+    sh.position.y = 0.04; this.group.add(sh);
+    this.tag = makeLabel(member.name, { color: CLASSES[member.cls].color, scale: 0.75 });
+    this.tag.position.y = 2.3;
+    this.group.add(this.tag);
+    this.crown = crownMesh(); this.crown.position.y = 2.85; this.crown.visible = false;
+    this.group.add(this.crown);
+    this.bubble = new THREE.Mesh(bubbleGeo, new THREE.MeshBasicMaterial({ color: 0x7dffc4, transparent: true, opacity: 0.22, depthWrite: false }));
+    this.bubble.position.y = 0.8; this.bubble.visible = false;
+    this.group.add(this.bubble);
+    this.shield = null;
+    this.pos = new THREE.Vector3(member.x ?? 0, 0, member.z ?? 6);
+    this.target = this.pos.clone();
+    this.rot = 0;
+    this.targetRot = 0;
+    this.down = false;
+    this.flash = 0;
+    this.attackT = 0;
+    this.lockAnim = 0;
+    this.speed = 0;
+    this.group.position.copy(this.pos);
+    scene.add(this.group);
+    this.play('Idle');
+  }
+
+  setCaller(on) { this.crown.visible = on; }
+  setMe(on) {
+    this.isMe = on;
+    if (!on) return;
+    this.ring.scale.setScalar(1.25);
+    // beat ring: shrinks onto my ring on every beat of the music
+    this.beatRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xfff4d6, transparent: true, opacity: 0, depthWrite: false }));
+    this.beatRing.position.y = 0.07; this.group.add(this.beatRing);
+  }
+  // k: 1 right on the beat, falling to 0 just before the next one
+  pulse(k) {
+    if (!this.beatRing) return;
+    const a = 1 - k; // 0 on the beat
+    this.beatRing.scale.setScalar(1.25 + a * a * 1.6);
+    this.beatRing.material.opacity = this.down ? 0 : 0.15 + 0.6 * (1 - a);
+    this.ring.scale.setScalar(1.25 + (k > 0.85 ? (k - 0.85) * 1.4 : 0));
+  }
+  _collectMats() {
+    if (this.mats) return this.mats;
+    this.mats = [];
+    this.model.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) { o.material = o.material.clone(); this.mats.push(o.material); } });
+    return this.mats;
+  }
+
+  play(name, { fade = 0.18, once = false, lock = 0 } = {}) {
+    if (!this.mixer) return;
+    const clip = this.clips[name];
+    if (!clip) return;
+    if (this.current === name && !once) return;
+    let a = this.actions[name];
+    if (!a) { a = this.mixer.clipAction(clip); this.actions[name] = a; }
+    a.reset();
+    a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+    a.clampWhenFinished = once;
+    a.enabled = true;
+    a.fadeIn(fade).play();
+    const prev = this.current && this.actions[this.current];
+    if (prev && prev !== a) prev.fadeOut(fade);
+    this.current = name;
+    if (lock) this.lockAnim = lock;
+  }
+
+  attack(targetPos) {
+    if (this.down || this.lockAnim > 0) return;
+    const def = CLASSES[this.cls];
+    this.targetRot = Math.atan2(targetPos.x - this.pos.x, targetPos.z - this.pos.z);
+    this.play(def.attack, { once: true, lock: 0.55, fade: 0.08 });
+  }
+
+  setDown(down) {
+    if (down === this.down) return;
+    this.down = down;
+    if (down) this.play('Death_A', { once: true, fade: 0.1 });
+    else this.play('Lie_StandUp', { once: true, lock: 0.9 });
+  }
+
+  hit() { this.flash = 1; if (!this.down && this.lockAnim <= 0) this.play('Hit_A', { once: true, lock: 0.35, fade: 0.05 }); }
+  cheer() { if (!this.down) this.play('Cheer', { fade: 0.2 }); }
+
+  // local = driven directly; remote = smoothed towards target
+  update(dt, { remote = false, moving = null } = {}) {
+    if (remote) {
+      const d = this.target.distanceTo(this.pos);
+      if (d > 4) this.pos.copy(this.target);
+      else this.pos.lerp(this.target, 1 - Math.exp(-14 * dt));
+      this.speed = d / Math.max(dt, 1e-3);
+    }
+    this.group.position.copy(this.pos);
+    let dr = ((this.targetRot - this.rot + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    this.rot += dr * (1 - Math.exp(-14 * dt));
+    this.model.rotation.y = this.rot;
+    this.lockAnim -= dt;
+    const isMoving = moving ?? (this.speed > 0.6);
+    if (!this.down && this.lockAnim <= 0) this.play(isMoving ? 'Running_A' : (this.cls === 'striker' ? '2H_Melee_Idle' : 'Idle'));
+    this.mixer?.update(dt);
+    if (this.flash > 0 || this.flashOn) {
+      const mats = this._collectMats();
+      for (const m of mats) { m.emissive.setRGB(1, 0.35, 0.3); m.emissiveIntensity = this.flash * 0.9; }
+      this.flashOn = this.flash > 0;
+    }
+    this.flash = Math.max(0, this.flash - dt * 8);
+    this.ring.material.opacity = this.down ? 0.3 : 0.95;
+    this.tag.material.opacity = this.down ? 0.5 : 1;
+    this.crown.rotation.y += dt * 1.5;
+  }
+
+  dispose() {
+    this.scene.remove(this.group);
+    this.tag.userData.dispose?.();
+  }
+}
+
+export class Add {
+  constructor(scene, add) {
+    this.scene = scene;
+    this.add = add;
+    const s = makeSkeleton();
+    this.group = new THREE.Group();
+    this.model = s?.root ?? new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.4, 0.6), new THREE.MeshStandardMaterial({ color: 0xddd6c8 }));
+    this.model.scale.setScalar(0.85);
+    this.mixer = s?.mixer; this.clips = s?.clips ?? {};
+    this.group.add(this.model);
+    const rg = new THREE.RingGeometry(0.5, 0.66, 28); rg.rotateX(-Math.PI / 2);
+    this.ringMesh = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: 0xb07dff, transparent: true, opacity: 0.9, depthWrite: false }));
+    this.ringMesh.position.y = 0.05; this.group.add(this.ringMesh);
+    this.flashK = 0;
+    // hp bar
+    this.bar = new THREE.Group();
+    const bg = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.14), new THREE.MeshBasicMaterial({ color: 0x1e0f22, depthTest: false }));
+    this.fill = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 0.1), new THREE.MeshBasicMaterial({ color: 0xb07dff, depthTest: false }));
+    this.fill.position.z = 0.001; bg.renderOrder = 9; this.fill.renderOrder = 10;
+    bg.scale.set(1.2, 1.6, 1); this.fill.scale.y = 1.6;
+    this.bar.add(bg, this.fill); this.bar.position.y = 2.1;
+    this.group.add(this.bar);
+    scene.add(this.group);
+    this.state = 'spawn';
+    this.dead = false;
+    this.deadT = 0;
+    this.playClip('Spawn_Ground_Skeletons', true);
+  }
+
+  playClip(name, once = false) {
+    if (!this.mixer || !this.clips[name]) return;
+    this.mixer.stopAllAction();
+    const a = this.mixer.clipAction(this.clips[name]);
+    a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity); a.clampWhenFinished = once; a.play();
+  }
+
+  update(dt, pos, hpFrac, camera) {
+    if (this.dead) { this.deadT += dt; this.mixer?.update(dt); if (this.deadT > 1.6) this.group.visible = false; return; }
+    this.group.position.set(pos.x, 0, pos.z);
+    this.model.rotation.y = Math.atan2(-pos.x, -pos.z);
+    if (this.state === 'spawn' && pos.k > 0) { this.state = 'walk'; this.playClip('Walking_D_Skeletons'); }
+    this.fill.scale.x = Math.max(0.001, hpFrac); this.fill.position.x = -0.53 * (1 - hpFrac);
+    this.flashK = Math.max(0, this.flashK - dt * 10);
+    this.ringMesh.material.color.setHex(this.flashK > 0 ? 0xffffff : 0xb07dff);
+    this.ringMesh.scale.setScalar(1 + this.flashK * 0.4);
+    this.bar.quaternion.copy(camera.quaternion);
+    this.mixer?.update(dt);
+  }
+
+  flash() { this.flashK = 1; }
+  die() { if (this.dead) return; this.ringMesh.visible = false; this.dead = true; this.bar.visible = false; this.playClip('Death_C_Skeletons', true); }
+  dispose() { this.scene.remove(this.group); }
+}
