@@ -391,7 +391,7 @@ export class SkillFx {
       const left = this.domeUntil - t;
       const a = Math.min(1, this.domeT / 0.3) * Math.min(1, Math.max(0, left) / 0.5);
       this.dome.children[0].material.opacity = 0.08 * a * (1 + 0.3 * Math.sin(this.domeT * 4));
-      this.dome.children[1].material.opacity = 0.14 * a;
+      this.dome.children[1].material.opacity = 0.07 * a;
       this.dome.children[1].rotation.y += dt * 0.1;
       if (left <= 0) { v.scene.remove(this.dome); this.dome.traverse((o) => o.material?.dispose()); this.dome = null; }
     }
