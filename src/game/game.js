@@ -80,7 +80,7 @@ export class Game {
       const def = CLASSES[m.cls];
       return {
         x: Math.cos(a) * 7, z: Math.sin(a) * 7 + 1, rot: Math.PI, hp: def.hp, maxHp: def.hp, down: false, dm: 0, ad: {}, moving: false, vx: 0, vz: 0,
-        rollT: 0, rollCd: 0, rollDir: { x: 0, z: 0 }, gcdAt: 0, cd: {}, swAt: 0, combo: 0, comboT: -9,
+        rollT: 0, rollCd: 0, rollDir: { x: 0, z: 0 }, gcdAt: -99, cd: {}, swAt: -99, combo: 0, comboT: -9,
         wardUntil: -99, wardFor: [], coverUntil: -99, rampUntil: -99, rallyUntil: -99, rallyFor: [], furyUntil: -99, barrageUntil: -99, weakUntil: -99, pend: [], q: null,
         rv: null, ak: 0, akSeen: 0, hits: 0, deaths: 0, healed: 0, taken: 0, absorbUsed: new Set(), lastHitBy: '', vuln: -99,
         lb: 0, lu: 0, ev: [], evN: 0, stepAcc: 0, atkTimer: Math.random(), lbFullSince: -1,
@@ -118,7 +118,7 @@ export class Game {
     return withOwners(g, owners);
   }
   lbGauge() { return clamp(this.st.reduce((a, s) => a + s.lb, 0) - 100 * this.st.reduce((a, s) => a + s.lu, 0), 0, 100); }
-  cdLeft(i, id) { return Math.max(0, (this.st[i].cd[id] ?? 0) - this.t); }
+  cdLeft(i, id) { return Math.max(0, (this.st[i].cd[id] ?? -99) - this.t); }
   gcdLeft(i) { return Math.max(0, this.st[i].gcdAt - this.t); }
 
   // ---------- main update ----------

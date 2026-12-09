@@ -79,7 +79,7 @@ export const DMG = {
 // hp scales boss HP; twist: Savage's reversed sweeps; react: bot reaction time.
 export const DIFFS = {
   story:  { name: 'Story',  dmg: 0.6,  lead: 1.3,  hp: 0.9,  twist: false, react: 0.35, rehearsal: 20 },
-  normal: { name: 'Normal', dmg: 0.8,  lead: 1.0,  hp: 1.25, twist: false, react: 0.5,  rehearsal: 12 },
+  normal: { name: 'Normal', dmg: 0.8,  lead: 1.0,  hp: 1.5,  twist: false, react: 0.5,  rehearsal: 12 },
   savage: { name: 'Savage', dmg: 1.0,  lead: 0.85, hp: 1.6,  twist: true,  react: 0.45, rehearsal: 0 },
 };
 export const DIFF_IDS = Object.keys(DIFFS);
