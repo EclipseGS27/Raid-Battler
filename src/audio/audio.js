@@ -400,8 +400,8 @@ export class Audio {
       case 'count': if (has) this.play(opts.n === 0 ? 'vo_go' : 'vo_' + opts.n, t, { gain: 0.9 }); if (has) this.play('timp_' + (opts.n === 0 ? 3 : 5), t, { gain: opts.n === 0 ? 0.9 : 0.5 }); break;
       case 'ready': if (has) this.play('vo_ready', t, { gain: 0.8 }); break;
       case 'vo': if (has) this.play('vo_' + opts.line, t, { gain: 0.85 }); break;
-      case 'victory': this.fanfare(true); if (has) this.play('vo_mission_completed', t + 1.3, { gain: 0.8 }); break;
-      case 'wipe': this.fanfare(false); if (has) this.play('vo_mission_failed', t + 0.8, { gain: 0.7 }); break;
+      case 'victory': this.fanfare(true); if (has) { this.play('bellarp', t + 0.4, { gain: 0.6, verb: 0.6 }); this.play('gong' in this.buf ? 'gong' : 'bong', t, { gain: 0.6, verb: 0.7 }); } break;
+      case 'wipe': this.fanfare(false); if (has) this.play('bong', t + 0.2, { gain: 0.5, rate: 0.6, verb: 0.8 }); break;
       // ---- FFXIV-style marker cues: each kind of marker has its own sound, so you can tell
       // what is coming without looking (stack = rhythmic high pulses, buster = sharp warning tone,
       // spread = falling chimes, towers = a bell, raidwide = gong swell) ----
@@ -433,7 +433,7 @@ export class Audio {
       case 'b_toll': if (has) { this.note('bell', 'D4', t, { gain: 0.95, verb: 0.8, dest: d }); this.play('bellhit' + R(3), t, { gain: 0.7, rate: 0.55, verb: 0.6 }); this.play('gong', t, { gain: 0.55, verb: 0.6 }); this.play('e_boom', t + 0.05, { gain: 0.5 }); } this._sub(t, 65, 35, 1, 0.45); break;
       case 'b_spread': if (has) { for (let i = 0; i < 3; i++) this.play('fireball', t + i * 0.05, { gain: 0.45, rate: 0.85 + i * 0.12, pan: (i - 1) * 0.5 }); this.play('blast' + (1 + R(2)), t, { gain: 0.5 }); } this._sub(t, 110, 40, 0.35, 0.35); break;
       case 'b_stack': if (has) { this.play('cannonhit', t, { gain: 0.85 }); this.play('rockbreak2', t, { gain: 0.6 }); this.play('mding' + (1 + R(4)), t, { gain: 0.4, rate: 0.6, verb: 0.5 }); } this._sub(t, 100, 30, 0.7, 0.6); break;
-      case 'b_towers': if (has) { this.play('laser_l', t, { gain: 0.6, rate: 0.7 }); this.play('e_boom', t, { gain: 0.6 }); this.play('pbell', t, { gain: 0.5, rate: 0.75, verb: 0.6 }); } this._sub(t, 120, 50, 0.5, 0.35); break;
+      case 'b_towers': if (has) { this.play('bellhit1', t, { gain: 0.6, rate: 0.7, verb: 0.5 }); this.play('e_boom', t, { gain: 0.6 }); this.play('pbell', t, { gain: 0.5, rate: 0.75, verb: 0.6 }); } this._sub(t, 120, 50, 0.5, 0.35); break;
       case 'b_punch': if (has) { this.play('imp_metal', t, { gain: 0.9 }); this.play('heavy' + (1 + R(2)), t, { gain: 0.7, rate: 0.8 }); this.play('punch' + R(3), t, { gain: 0.5, rate: 0.7 }); this.play('clang', t, { gain: 0.35, rate: 0.7 }); } this._sub(t, 110, 35, 0.45, 0.6); break;
       case 'b_summon': if (has) { this.play('earthspell', t, { gain: 0.6 }); this.play('summon', t, { gain: 0.6, verb: 0.4 }); this.play('rockbreak2', t + 0.1, { gain: 0.4 }); } break;
       case 'b_final': if (has) { this.play('gong', t, { gain: 1, verb: 0.8 }); this.play('metalexpl', t, { gain: 0.9 }); this.play('quake', t, { gain: 0.9 }); this.note('bell', 'D3', t, { gain: 1, verb: 0.9, dest: d }); this.play('crash', t, { gain: 0.7, verb: 0.5 }); } this._sub(t, 60, 20, 2, 0.7); break;
@@ -451,12 +451,12 @@ export class Audio {
       case 'm_cast': if (has) this.play('mag' + (1 + R(7)), t, { gain: 0.35 * v, rate: 1.1, verb: 0.3 }); break;
       case 'm_hit': if (has) { this.play('magic' + (1 + R(4)), t, { gain: 0.45 * v }); this.play('mding' + (1 + R(4)), t, { gain: 0.2 * v, rate: 1.4, verb: 0.4 }); } break;
       case 'm_mend': if (has) { this.play('cure' + (R(2) ? 1 : 5), t, { gain: 0.5 * v, verb: 0.4 }); this.play('bding' + (1 + R(4)), t + 0.15, { gain: 0.3 * v, rate: 1.3, verb: 0.5 }); } break;
-      case 'r_shot': if (has) { this.play('laser_s', t, { gain: 0.32 * v, rate: 1.4 + Math.random() * 0.2 }); this.play('latch', t, { gain: 0.3 * v, rate: 1.3 }); } break;
-      case 'r_shot_soft': if (has) this.play('laser_s', t, { gain: 0.16 * v, rate: 1.6 + Math.random() * 0.2 }); break;
+      case 'r_shot': if (has) { this.play('latch', t, { gain: 0.42 * v, rate: 1.15 + Math.random() * 0.15 }); this.play('whoosh_air', t + 0.01, { gain: 0.3 * v, rate: 1.9 + Math.random() * 0.3 }); this.play('swing' + (1 + R(6)), t, { gain: 0.18 * v, rate: 1.7 }); } break;
+      case 'r_shot_soft': if (has) { this.play('latch', t, { gain: 0.16 * v, rate: 1.3 }); this.play('whoosh_air', t, { gain: 0.12 * v, rate: 2.2 }); } break;
       case 's_leap': if (has) { this.play('whoosh_air', t, { gain: 0.5 * v, rate: 1.2 }); this.play('cloth', t, { gain: 0.35 * v }); } break;
       case 's_rend': if (has) { this.play('rockbreak', t, { gain: 0.6 * v }); this.play('heavy' + (1 + R(2)), t, { gain: 0.7 * v }); this.play('imp_stone', t, { gain: 0.5 * v }); this.play('chop', t, { gain: 0.4 * v, rate: 0.7 }); } this._sub(t, 120, 30, 0.5, 0.55 * v); break;
       case 'r_charge': if (has) this.play('e_chargeup', t, { gain: 0.45 * v, rate: 1.5 }); break;
-      case 'r_snipe': if (has) { this.play('laser_l', t, { gain: 0.6 * v, rate: 1.2 }); this.play('cannonhit', t + 0.04, { gain: 0.5 * v }); this.play('e_hit', t, { gain: 0.4 * v }); } this._sub(t, 150, 40, 0.35, 0.45 * v); break;
+      case 'r_snipe': if (has) { this.play('draw', t, { gain: 0.4 * v, rate: 1.3 }); this.play('wwhoosh2', t, { gain: 0.55 * v, rate: 1.3 }); this.play('heavy1', t + 0.03, { gain: 0.5 * v }); this.play('cannonhit', t + 0.04, { gain: 0.5 * v }); this.play('e_hit', t, { gain: 0.4 * v }); } this._sub(t, 150, 40, 0.35, 0.45 * v); break;
       case 'r_volley': if (has) { this.play('draw', t, { gain: 0.4 * v }); this.play('flight', t + 0.35, { gain: 0.45 * v, rate: 1.2 }); } break;
       case 'g_cover': if (has) { this.play('e_shield', t, { gain: 0.6 * v }); this.play('block' + (1 + R(4)), t, { gain: 0.6 * v }); this.play('clang', t + 0.03, { gain: 0.3 * v, rate: 1.2, verb: 0.3 }); } break;
       case 'g_rampart': if (has) { this.play('rockbreak2', t, { gain: 0.55 * v }); this.play('plate' + R(3), t, { gain: 0.6 * v }); this.play('block' + (1 + R(4)), t + 0.05, { gain: 0.5 * v }); } this._sub(t, 90, 40, 0.4, 0.35 * v); break;
@@ -467,7 +467,7 @@ export class Audio {
       case 'lb_guard': if (has) { this.play('e_shield', t, { gain: 0.8, rate: 0.8 }); this.play('gong', t + 0.5, { gain: 0.7, verb: 0.6 }); this.play('quake', t + 0.5, { gain: 0.6 }); this.play('lbfull', t, { gain: 0.5, verb: 0.4 }); } ['D3', 'A3', 'D4', 'Fs4'].forEach((n, i) => this.note('hrn', n, t + 0.5 + i * 0.05, { gain: 0.3, dur: 2, verb: 0.6, dest: d })); break;
       case 'lb_medic': if (has) { this.play('restore', t, { gain: 0.6, verb: 0.6 }); this.play('bellarp', t + 0.3, { gain: 0.6, verb: 0.7 }); this.play('cure5', t + 0.7, { gain: 0.7, verb: 0.5 }); this.play('lbfull', t, { gain: 0.5, verb: 0.4 }); } [74, 78, 81, 86].forEach((n, i) => this.note('vns', n, t + 0.7 + i * 0.07, { gain: 0.2, dur: 2, verb: 0.7, dest: d })); break;
       case 'lb_charge': if (has) { this.play('lbcharge', t, { gain: 0.6, verb: 0.3 }); this.play('e_chargeup', t, { gain: 0.6 }); this.play('lbfull', t, { gain: 0.45, verb: 0.4 }); } break;
-      case 'lb_beam': if (has) { this.play('laser_l', t, { gain: 0.9, rate: 0.7 }); this.play('e_boom', t, { gain: 0.7 }); this.play('laser_l', t + 0.1, { gain: 0.5, rate: 0.5 }); } this._sub(t, 140, 30, 0.9, 0.6); break;
+      case 'lb_beam': if (has) { this.play('beam', t, { gain: 0.8, rate: 0.8, verb: 0.4 }); this.play('e_boom', t, { gain: 0.7 }); this.play('wwhoosh3', t, { gain: 0.7, rate: 0.6 }); this.play('crash' in this.buf ? 'crash' : 'boom1', t + 0.05, { gain: 0.5, verb: 0.5 }); } this._sub(t, 140, 30, 0.9, 0.6); break;
       default: break;
     }
   }

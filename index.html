@@ -85,17 +85,19 @@
     <div class="bossName"><span>The Bell Warden <small id="diffTag"></small></span><span id="timer">0:00</span></div>
     <div class="hp"><b id="bossChip"></b><i id="bossHp"></i><span id="bossPct">100%</span></div>
     <div class="cast" id="cast"><i id="castFill"></i><span id="castText"></span><em id="castLeft"></em></div>
+    <div class="nextUp" id="nextUp"></div>
   </div>
+  <div class="tollCount" id="tollCount"></div>
   <div class="party" id="party"></div>
   <div class="bossLine" id="bossLine"></div>
   <div class="flashWord" id="flashWord"></div>
   <div class="whiteout" id="whiteout"></div>
   <div class="phaseCard" id="phaseCard"><b></b><span></span></div>
   <div class="countdown" id="countdown"></div>
-  <div class="downNote" id="downNote">You are down. A Medic can Raise you, anyone can revive you (hold E next to you), or a Medic Limit Break brings everyone back.</div>
+  <div class="downNote" id="downNote"><b id="downWhy">DOWN</b><span id="downTip"></span><small id="downHelp"></small></div>
   <div class="toasts" id="toasts"></div>
   <div class="selfBar" id="selfBar"><div class="hpb"><i id="selfHp"></i><span id="selfHpT"></span></div><div class="buffs" id="selfBuffs"></div></div>
-  <div class="lb" id="lb"><i id="lbFill"></i><span>LIMIT BREAK</span></div>
+  <div class="lb" id="lb"><i id="lbFill"></i><u></u><u></u><span>LIMIT BREAK</span></div>
   <div class="hotbar" id="hotbar">
     <button class="slot" id="s1"><b></b><span class="key">1</span><i></i></button>
     <button class="slot" id="s2"><b></b><span class="key">2</span><i></i></button>
@@ -111,6 +113,13 @@
 <section id="results" class="screen">
   <div class="panel wide results">
     <div class="resHead"><div class="gradeBig" id="resGrade">A</div><div><h2 id="resTitle">Bell silenced</h2><p class="muted" id="resSub"></p></div></div>
+    <div class="resProg" id="resProg"><div class="bar"><i id="resProgFill"></i><b id="resProgBest"></b></div><span id="resProgText"></span></div>
+    <div class="resWhy" id="resWhy"></div>
+    <div class="row wrap resBtns">
+      <button id="bRetry">Pull again <span class="hk">(R)</span></button>
+      <button class="ghost" id="bSwap">Change class</button>
+      <button class="ghost" id="bMenu">Main menu</button>
+    </div>
     <div class="awards" id="resAwards"></div>
     <div class="resGrid">
       <div>
@@ -123,11 +132,6 @@
         <span class="muted tiny" id="replayNote"></span>
       </div>
     </div>
-    <div class="row wrap">
-      <button id="bRetry">Pull again</button>
-      <button class="ghost" id="bSwap">Change class</button>
-      <button class="ghost" id="bMenu">Main menu</button>
-    </div>
   </div>
 </section>
 
@@ -136,14 +140,14 @@
     <h2>How to play</h2>
     <ol class="how">
       <li><b>Read the cast bar.</b> The Warden names every attack before it lands, and the floor shows where it hits. Get out of the red.</li>
-      <li><b>The attacks.</b> Toll Sweep hits half the arena: go to the other half · Bronze Slam: get away from the bell · Edge Peal: hug the bell · Scattering Peal: stand 3 m apart · Gathering Chime: everyone on the marked player · Belfry Pillars: one player per tower · Hammer Strike: the target runs out, the Guard Covers.</li>
+      <li><b>The attacks.</b> Toll Sweep hits half the arena: go to the other half · Bronze Slam: get away from the bell · Edge Peal: hug the bell · Scattering Peal: stand 3 m apart · Gathering Chime: everyone on the marked player · Belfry Pillars: one player per tower · Hammer Strike: the target runs out (in phase 1 it hits the Guard: Rampart it; later the Guard Covers whoever it marks) · <b>The Twelfth Toll</b>: twelve strikes, then a hit that kills an unprepared party. Ward, Rally, Rampart and the Guard's Bronze Wall right before it lands. Survive it and the Warden's core cracks open: it takes 50% more damage. Burn it before the Final Toll.</li>
       <li><b>Your kit.</b> Slot 1 is your main attack on a 1.5 s global cooldown (melee classes combo 3 hits). Slots 2-4 are cooldowns. Second Wind heals you once a minute.</li>
       <li><b>Roles.</b> Guard holds the Warden's swats and mitigates. Medic heals (Mend), shields (Ward) and raises. Striker and Ranger deal the damage and kill skeletons fast.</li>
       <li><b>Limit Break.</b> The party gauge fills as you deal damage and survive attacks. At 100, anyone can fire their class's Limit Break: Guard shields the party, Medic revives everyone, Striker and Ranger hit hard.</li>
       <li><b>Phase 2</b> doubles up: two attacks at once. Enrage at 4:00. On Savage, a <span style="color:#4dc3ff;font-weight:800">blue</span> sweep hits the OTHER half.</li>
       <li><b>Controls.</b> Move <kbd>WASD</kbd> / drag · Skills <kbd>1</kbd>-<kbd>4</kbd> (<kbd>Space</kbd> or click = slot 1) · Limit Break <kbd>R</kbd> · Second Wind <kbd>F</kbd> · Roll <kbd>Shift</kbd> · Revive <kbd>E</kbd> hold.</li>
     </ol>
-    <p class="muted tiny">Characters, skeletons and props: KayKit by Kay Lousberg (CC0). Orchestra samples: VSCO 2 Community Edition (CC0). Sound effects and voice: Kenney and OpenGameArt (CC0). Effect textures and UI frames: Kenney (CC0). Skill icons: game-icons.net by Lorc, Delapouite and Carl Olsen (CC BY 3.0). Boss, arena and score: made for Call It!</p>
+    <p class="muted tiny">Characters, skeletons and props: KayKit by Kay Lousberg (CC0). Orchestra samples: VSCO 2 Community Edition (CC0). Sound effects and voice: Kenney and OpenGameArt (CC0). Effect textures and UI frames: Kenney (CC0). Skill icons: game-icons.net by Lorc, Delapouite and Carl Olsen (CC BY 3.0). Boss, arena and score: made for One More Pull.</p>
     <div class="row"><button id="bHowClose">Got it</button></div>
   </div>
 </div>

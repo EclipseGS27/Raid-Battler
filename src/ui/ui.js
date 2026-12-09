@@ -6,6 +6,27 @@ import { audio } from '../audio/audio.js';
 import { icon } from './skin.js';
 
 const $ = (id) => document.getElementById(id);
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+const ROLE_BADGE = { Tank: ['T', '#3d7bd9'], Healer: ['H', '#2fa86a'], Melee: ['D', '#c9433a'], Ranged: ['D', '#c9433a'] };
+// plain-language advice for whatever just knocked you down
+export function deathTip(reason = '', kind = '') {
+  if (/Reversed/.test(reason)) return 'Blue sweep: it hits the OTHER half, the one the bell leans away from.';
+  if (/Toll Sweep/.test(reason)) return 'Toll Sweep hits the half the bell leans toward. Stand on the other half.';
+  if (/Bronze Slam/.test(reason)) return 'Bronze Slam: get away from the bell (outside the inner ring).';
+  if (/Edge Peal/.test(reason)) return 'Edge Peal: hug the bell (inside the inner ring).';
+  if (/Scattering/.test(reason)) return 'Scattering Peal: everyone has a circle. Keep 3 m apart.';
+  if (/Gathering Chime/.test(reason)) return 'Gathering Chime: everyone stands together on the marked player to split the hit.';
+  if (/Belfry|tower/i.test(reason)) return 'Belfry Pillars: each pillar needs one player standing in it, or everyone gets hurt.';
+  if (/Hammer splash/.test(reason)) return 'Hammer Strike splashes 3 m around its target. Give them room.';
+  if (/Hammer/.test(reason)) return 'Hammer Strike: run away from the group. Guard: Rampart, or Cover the target.';
+  if (/Twelfth/.test(reason)) return 'The Twelfth Toll: Ward, Rally, Rampart and Bronze Wall right before the twelfth strike.';
+  if (/no Guard/.test(reason)) return 'The Warden swats whoever is closest. Let the Guard stand in front of it.';
+  if (/swat/.test(reason)) return 'The Warden\'s swats add up. Medic: keep the Guard topped up.';
+  if (/skeleton/.test(reason)) return 'Kill the skeletons before they reach the bell. Ranger\'s Volley clears them.';
+  if (/Final Toll/.test(reason)) return 'Final Toll: the Warden has to fall before the timer runs out. More damage, fewer falls.';
+  if (/Cracked/.test(reason)) return 'Cracked Bronze hits everyone. Top up before phase 2.';
+  return kind ? '' : '';
+}
 
 export class UI {
   constructor() {
@@ -46,6 +67,8 @@ export class UI {
   }
 
   toast(msg, kind = '') {
+    const box0 = $('toasts');
+    if ([...box0.children].some((c) => c.textContent === msg)) return;   // no duplicates
     const el = document.createElement('div');
     el.className = 'toast ' + kind;
     el.textContent = msg;
@@ -55,14 +78,17 @@ export class UI {
     setTimeout(() => el.remove(), 3000);
   }
 
-  hurt() {
+  hurt(amount = 30) {
+    if (amount < 15) return;   // chip damage gets a number, not a red screen
+    $('vignette').style.setProperty('--hk', Math.min(1, amount / 70).toFixed(2));
     $('vignette').classList.add('hurt');
     clearTimeout(this.hurtTimer);
     this.hurtTimer = setTimeout(() => $('vignette').classList.remove('hurt'), 260);
   }
 
-  bossLine(text) {
+  bossLine(text, opts = {}) {
     const el = $('bossLine');
+    if (opts.voice && this.voice !== false) audio.speak?.(text, { voice: 'deep', rate: 0.9, pitch: 0.45 });
     el.innerHTML = `<small>The Bell Warden</small>${esc(text)}`;
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
     clearTimeout(this.lineTimer); this.lineTimer = setTimeout(() => el.classList.remove('show'), 3200);
@@ -78,6 +104,12 @@ export class UI {
     el.querySelector('b').textContent = title; el.querySelector('span').textContent = sub;
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
     setTimeout(() => el.classList.remove('show'), 2200);
+  }
+  // the Twelfth Toll's count: a roman numeral per strike
+  tollCount(k) {
+    const el = $('tollCount'); if (!el) return;
+    el.textContent = ROMAN[k] || k; el.className = 'tollCount' + (k >= 10 ? ' late' : '') + (k === 12 ? ' last' : '');
+    void el.offsetWidth; el.classList.add('show');
   }
   // a full-screen flash (the Final Toll, the bell bursting)
   whiteout(k = 1) {
@@ -101,7 +133,8 @@ export class UI {
     setIcon($('sWind'), 'wind'); setIcon($('sRoll'), 'roll'); setIcon($('sRevive'), 'revive'); setIcon($('sLb'), `${cls}_lb`);
     $('sWind').title = `Second Wind: heal 30% of your HP (${SECOND_WIND.cd} s)`;
     $('lbName').textContent = def.lb.name; $('sLb').title = `${def.lb.name}: ${def.lb.text}`;
-    $('party').innerHTML = game.members.map((m, i) => `<div class="pm ${i === game.me ? 'me' : ''}" id="pm${i}" style="--c:${CLASSES[m.cls].color}"><div class="top"><span>${esc(m.name)}</span><small>${CLASSES[m.cls].role}${m.bot ? ' · bot' : ''} <em class="vuln" title="Vulnerable: next hit +30%">VULN</em></small></div><div class="hpb"><i></i><span></span></div></div>`).join('');
+    $('party').innerHTML = game.members.map((m, i) => { const [bl, bc] = ROLE_BADGE[CLASSES[m.cls].role] || ['?', '#666']; return `<div class="pm ${i === game.me ? 'me' : ''}" id="pm${i}" style="--c:${CLASSES[m.cls].color}"><div class="top"><span><em class="role" style="background:${bc}">${bl}</em>${esc(m.name)}</span><small>${CLASSES[m.cls].name}${m.bot ? ' · bot' : ''} <em class="st"></em></small></div><div class="hpb"><i></i><span></span></div></div>`; }).join('');
+    this._lbSeg = 0;
     $('toasts').innerHTML = '';
     this.chip = 1;
   }
@@ -132,11 +165,18 @@ export class UI {
       $('castLeft').textContent = (next.t - t).toFixed(1);
       cast.classList.toggle('blue', next.mechs.some((m) => m.rev));
     } else cast.classList.remove('on');
+    if (g.diffId !== 'savage' && t > 0) {
+      const up = g.groups.filter((gg) => gg.t > t && (gg.t - t > g.castLead(gg)) && gg.t - t < 22).slice(0, 2);
+      const nh = up.map((gg) => `<span>${esc(gg.mechs.map((m) => mechName(m)).join(' + '))} <b>${Math.ceil(gg.t - t - g.castLead(gg))}</b></span>`).join('');
+      if (nh !== this._nh) { $('nextUp').innerHTML = nh; this._nh = nh; }
+    } else if (this._nh) { $('nextUp').innerHTML = ''; this._nh = ''; }
     g.members.forEach((m, i) => {
       const el = $('pm' + i); if (!el) return;
       const s = g.st[i];
       el.classList.toggle('down', s.down);
       el.classList.toggle('isVuln', s.vuln > t);
+      const st = s.down ? ['DOWN', 'down'] : s.vuln > t ? ['VULN', 'vuln'] : s.weakUntil > t ? ['WEAK', 'weak'] : g.st.some((w, j) => w.wardUntil >= t && w.wardFor.includes(i) && !s.absorbUsed?.has?.(`${j}:${w.wardUntil}`)) ? ['WARD', 'ward'] : ['', ''];
+      const se = el.querySelector('.st'); if (se.textContent !== st[0]) { se.textContent = st[0]; se.className = 'st ' + st[1]; }
       el.querySelector('i').style.transform = `scaleX(${Math.max(0, s.hp / s.maxHp)})`;
       el.querySelector('.hpb span').textContent = s.down ? 'DOWN' : Math.ceil(s.hp);
     });
@@ -151,7 +191,9 @@ export class UI {
     if (me.furyUntil > t) buffs.push(['Fury', me.furyUntil - t, 'p']);
     if (me.barrageUntil > t) buffs.push(['Barrage', me.barrageUntil - t, 'c']);
     if (g.st.some((w, j) => w.wardUntil >= t && w.wardFor.includes(g.me) && !me.absorbUsed.has(`${j}:${w.wardUntil}`))) buffs.push(['Ward', 0, 'g']);
-    if (me.vuln > t) buffs.push(['Vulnerable', me.vuln - t, 'r']);
+    if (me.vuln > t) buffs.push(['Vulnerable +30%', me.vuln - t, 'r']);
+    if (me.weakUntil > t) buffs.push(['Weakness', me.weakUntil - t, 'r']);
+    if (g.coreOpen) buffs.push(['Core open: +50% damage', 0, 'p']);
     const bh = buffs.map(([n, left, c]) => `<span class="bf ${c}">${n}${left > 0 ? ' ' + Math.ceil(left) : ''}</span>`).join('');
     if (bh !== this._bh) { $('selfBuffs').innerHTML = bh; this._bh = bh; }
     def.skills.forEach((sk, k) => {
@@ -169,8 +211,28 @@ export class UI {
     const lb = g.lbGauge();
     $('lbFill').style.transform = `scaleX(${lb / 100})`;
     $('lb').classList.toggle('full', lb >= 100);
+    const seg = Math.floor(lb / 33.34);
+    if (seg > this._lbSeg && t > 0) { audio.sfxAt(seg >= 3 ? 'lbready' : 'tick'); if (seg >= 3) this.flashWord('LIMIT BREAK READY', 'gold'); }
+    this._lbSeg = seg;
     $('sLb').classList.toggle('ready', lb >= 100);
     $('downNote').classList.toggle('show', me.down && !g.over);
+    document.body.classList.toggle('meDown', !!me.down && !g.over);
+    if (me.down && !g.over) {
+      const key = me.lastHitBy + me.deaths;
+      if (key !== this._downKey) {
+        this._downKey = key;
+        $('downWhy').textContent = `DOWN · ${me.lastHitBy || 'knocked out'}${me.lastHitAmt ? ` (-${me.lastHitAmt})` : ''}`;
+        $('downTip').textContent = deathTip(me.lastHitBy, me.lastKind);
+      }
+      const mi = g.members.findIndex((m, j) => m.cls === 'medic' && j !== g.me && !g.st[j].down);
+      const help = [];
+      if (mi >= 0) { const cd = g.cdLeft(mi, 'raise'); help.push(cd > 0 ? `${g.members[mi].name} can Raise in ${Math.ceil(cd)} s` : `${g.members[mi].name} can Raise you now`); }
+      const rv = g.st.findIndex((o) => o.rv && o.rv[0] === g.me);
+      if (rv >= 0) help.push(`${g.members[rv].name} is reviving you ${Math.round(g.st[rv].rv[1] * 100)}%`);
+      if (g.lbGauge() >= 100 && mi >= 0) help.push('Pulse of Life (Medic LB) would bring everyone back');
+      const hh = help.join(' · ');
+      if (hh !== this._dh) { $('downHelp').textContent = hh; this._dh = hh; }
+    }
   }
 
   // ---------- results ----------
@@ -185,8 +247,32 @@ export class UI {
     let score = win ? 62 : Math.max(0, 50 - pct / 2);
     score += Math.max(0, 22 - hits * 1.5) - deaths * 4 + (win ? Math.max(0, (240 - g.t) / 5) : 0);
     const grade = score >= 92 ? 'S' : score >= 78 ? 'A' : score >= 62 ? 'B' : score >= 40 ? 'C' : 'D';
-    this.lastGrade = grade;
-    $('resGrade').textContent = grade; $('resGrade').className = 'gradeBig g' + grade;
+    this.lastGrade = win ? grade : `${Math.round(pct)}%`;
+    // a clear gets a letter after a beat of suspense; a wipe shows how far you got, not a scolding
+    const ge = $('resGrade');
+    if (win) { ge.textContent = '?'; ge.className = 'gradeBig suspense'; clearTimeout(this.gradeT); this.gradeT = setTimeout(() => { ge.textContent = grade; ge.className = 'gradeBig reveal g' + grade; audio.sfxAt(grade === 'S' ? 'perfect' : 'ok'); }, 800); }
+    else { ge.textContent = `${Math.round(pct)}%`; ge.className = 'gradeBig wipe'; }
+    // progress against your best pull
+    const done = 1 - pct / 100, best = g.s.best;
+    $('resProgFill').style.width = `${(done * 100).toFixed(1)}%`;
+    const pb = $('resProgBest'); pb.style.display = best != null && !win ? '' : 'none'; if (best != null) pb.style.left = `${100 - best}%`;
+    $('resProgText').textContent = win ? `Cleared at ${fmtTime(g.t)} · ${Math.max(0, Math.round(g.enrageAt - g.t))} s before the Final Toll`
+      : best == null ? `First pull: the Warden is ${(100 - pct).toFixed(1)}% of the way down`
+      : pct < best ? `New best! ${(best - pct).toFixed(1)}% further than ever` : `Best pull: Warden at ${best.toFixed(1)}%`;
+    // what killed us (or how the clear went), in plain words
+    const dl = g.deathLog || [];
+    const why = $('resWhy');
+    if (!win && dl.length) {
+      const counts = {}; for (const d of dl) { const k = String(d.reason).replace(/ \(.*\)/, ''); counts[k] = (counts[k] || 0) + 1; }
+      const [top, n] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+      const first = dl[0];
+      why.innerHTML = `<b>What killed us: ${esc(top)}${n > 1 ? ` ×${n}` : ''}</b><span>${esc(deathTip(dl.find((d) => d.reason.startsWith(top))?.reason || top))}</span><small>First fall: ${esc(g.members[first.i].name)} at ${fmtTime(first.t)} to ${esc(first.reason)}</small>`;
+      why.style.display = '';
+    } else if (win) {
+      const t12 = g.coreOpen;
+      why.innerHTML = `<b>${t12 ? 'You survived the Twelfth Toll' : 'The Warden fell before the Twelfth Toll'}</b><span>${deaths ? `${deaths} fall${deaths > 1 ? 's' : ''} on the way.` : 'Nobody fell. Flawless.'} ${g.diffId === 'story' ? 'Ready for Normal?' : g.diffId === 'normal' ? 'Savage awaits: shorter casts, blue sweeps.' : ''}</span>`;
+      why.style.display = '';
+    } else why.style.display = 'none';
     $('resTitle').textContent = win ? 'Bell silenced!' : 'Wipe';
     const pull = g.s.pull ?? 1;
     const lastDown = g.st.map((s, i) => ({ s, i })).filter((x) => x.s.lastHitBy).map((x) => `${g.members[x.i].name}: ${x.s.lastHitBy}`);
@@ -200,7 +286,7 @@ export class UI {
     const hl = by((s) => s.healed); if (hl.v > 50) aw.push(['Lifeline', `${g.members[hl.i].name}: ${Math.round(hl.v)} healing`]);
     const fl = by((s) => s.deaths); if (fl.v >= 2) aw.push(['Floor inspector', `${g.members[fl.i].name}: down ${fl.v} times`]);
     const hb = by((s) => s.hits); if (hb.v >= 4) aw.push(['Hug the bell', `${g.members[hb.i].name}: took ${hb.v} big hits`]);
-    const tk = by((s, i) => (g.members[i].cls === 'guard' ? s.taken : 0)); if (tk.v > 200) aw.push(['Bronze wall', `${g.members[tk.i].name}: soaked ${Math.round(tk.v)} damage`]);
+    const tk = by((s, i) => (g.members[i].cls === 'guard' ? s.taken : 0)); if (tk.v > 200) aw.push(['Immovable', `${g.members[tk.i].name}: soaked ${Math.round(tk.v)} damage`]);
     if (!hits && win) aw.push(['Clean pull', 'nobody took a big hit']);
     const worst = Object.entries(g.hurtLog || {}).filter(([k]) => !/swat|Cracked|Final/.test(k)).sort((a, b) => b[1] - a[1])[0];
     if (worst) aw.push(['Nemesis', `${worst[0]}: ${worst[1]} damage taken`]);

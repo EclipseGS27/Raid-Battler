@@ -2,7 +2,7 @@
 // that resolve each mechanic. Every client builds the same schedule; each client only
 // applies damage to the members it owns (itself, plus bots if it is the host).
 import { rng } from '../util/rng.js';
-import { ARENA_R, BOSS_R, BEAT, PHASE2_AT, ENRAGE_AT, DMG, CLASSES } from '../config.js';
+import { ARENA_R, BOSS_R, BEAT, PHASE2_AT, ENRAGE_AT, TOLL12_AT, DMG, CLASSES } from '../config.js';
 import { DIR4, OPPOSITE, compass, compassLong, dist } from '../util/math.js';
 
 const q = (t) => Math.round(t / BEAT) * BEAT;
@@ -10,11 +10,11 @@ const TAU = Math.PI * 2;
 
 // How long before a resolve the TEAM (non-Callers) sees a warning.
 // Cast time: how long before a resolve the telegraph (and cast bar) appears, at Normal.
-export const TEAM_LEAD = { cleave: 3.0, inout: 2.6, spread: 3.0, stack: 3.0, towers: 4.0, buster: 3.0, adds: 3.0, shatter: 3.5, enrage: 4 };
+export const TEAM_LEAD = { cleave: 3.0, inout: 2.6, spread: 3.0, stack: 3.0, towers: 4.0, buster: 3.0, adds: 3.0, shatter: 3.5, toll12: 9, enrage: 4 };
 export const mechName = (m) => (m.kind === 'inout' ? (m.out ? 'Bronze Slam' : 'Edge Peal') : m.kind === 'cleave' && m.rev ? 'Reversed Sweep' : MECH_NAMES[m.kind]);
 export const MECH_NAMES = {
   cleave: 'Toll Sweep', inout: 'Peal', spread: 'Scattering Peal', stack: 'Gathering Chime', towers: 'Belfry Pillars',
-  buster: 'Hammer Strike', adds: 'Summon Ringers', shatter: 'Cracked Bronze', enrage: 'Final Toll',
+  buster: 'Hammer Strike', adds: 'Summon Ringers', shatter: 'Cracked Bronze', toll12: 'The Twelfth Toll', enrage: 'Final Toll',
 };
 
 // ---------- generation ----------
@@ -76,7 +76,10 @@ export function buildSchedule(seed, n, diff = 'normal') {
   const seq = [...O.shuffle(combos), ...O.shuffle(combos)];
   t = PHASE2_AT + 8; i = 0;
   let addsDone = 0;
+  let toll12 = false;
   while (t < ENRAGE_AT - 6) {
+    // the climax: the Twelfth Toll (a mitigation check), then the cracked-open core takes +50%
+    if (!toll12 && t > TOLL12_AT - 9) { toll12 = true; push(TOLL12_AT, [{ kind: 'toll12' }], { phase: 3 }); t = TOLL12_AT + 9; continue; }
     if ((addsDone === 0 && t > 128) || (addsDone === 1 && t > 182)) {
       addsDone++;
       push(t, [genAdds(R, n, t), genInout(R)]);
@@ -118,7 +121,8 @@ export function resolveMech(m, ctx) {
   switch (m.kind) {
     case 'cleave': {
       const d = DIR4[m.dir];
-      for (let i = 0; i < n; i++) if (P[i].x * d.x + P[i].z * d.z > -0.35) hit(i, DMG.cleave, `${m.rev ? 'Reversed Sweep' : MECH_NAMES.cleave} (${d.name} side)`);
+      // the omen is drawn to the centre line; standing on the line (or a hair over it) is safe
+      for (let i = 0; i < n; i++) if (P[i].x * d.x + P[i].z * d.z > 0.25) hit(i, DMG.cleave, `${m.rev ? 'Reversed Sweep' : MECH_NAMES.cleave} (${d.name} side)`);
       break;
     }
     case 'inout':
@@ -168,6 +172,9 @@ export function resolveMech(m, ctx) {
     }
     case 'shatter':
       for (let i = 0; i < n; i++) hit(i, 25, MECH_NAMES.shatter);
+      break;
+    case 'toll12':
+      for (let i = 0; i < n; i++) hit(i, DMG.toll12, MECH_NAMES.toll12);
       break;
     case 'enrage':
       for (let i = 0; i < n; i++) hit(i, 9999, MECH_NAMES.enrage);

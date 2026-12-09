@@ -290,6 +290,7 @@ export class Telegraphs {
         return { group: G, update: () => { for (const sg of items) sg.rotation.y += 0.06; } };
       }
       case 'shatter':
+      case 'toll12':
       case 'enrage': {
         // raidwide: the whole floor glows red and throbs
         const o = omen({ R: ARENA_R + 0.6, color: RED, rim: 0xff9a6a });

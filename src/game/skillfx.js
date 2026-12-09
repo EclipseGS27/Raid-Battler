@@ -97,7 +97,7 @@ export class SkillFx {
     }
     // ranger
     if (key === 'snipe') return this._snipe(i, tp, onHit);
-    if (key === 'volley') return this._volley(i, tp);
+    if (key === 'volley') return this._volley(i, tp, onHit);
     h.play('1H_Ranged_Shoot', { once: true, lock: 0.4, fade: 0.05, speed: auto ? 1.2 : 1.4 });
     const rel = 0.22 / (auto ? 1.2 : 1.4);
     const twice = this.s(i).barrageUntil > this.g.t;
@@ -156,7 +156,7 @@ export class SkillFx {
     });
   }
 
-  _volley(i, tp) {
+  _volley(i, tp, onHit) {
     const h = this.h(i), v = this.v, col = COL.ranger;
     h.play('Throw', { once: true, lock: 0.55, fade: 0.06, speed: 1.4 });
     this.sfx(i, 'r_volley');
@@ -167,7 +167,7 @@ export class SkillFx {
       const from = h.weaponTip();
       targets.forEach((t, k) => { for (let j = 0; j < 3; j++) v.after(j * 0.05 + k * 0.03, () => {
         const aim = t.clone().add(V((Math.random() - 0.5) * 0.8, 0, (Math.random() - 0.5) * 0.8));
-        v.projectile(from, aim, { dur: 0.42, color: col, size: 0.55, head: 'star_06', arc: 3.4, trailSize: 0.25, onHit: (p) => { FX.hit(v, p, col, 0.8); if (j === 0) v.ring(p.clone().setY(0), { r0: 0.2, r1: 1.4, dur: 0.3, color: col }); } });
+        v.projectile(from, aim, { dur: 0.42, color: col, size: 0.55, head: 'star_06', arc: 3.4, trailSize: 0.25, onHit: (p) => { FX.hit(v, p, col, 0.8); if (j === 0) v.ring(p.clone().setY(0), { r0: 0.2, r1: 1.4, dur: 0.3, color: col }); if (j === 0 && k === 0) onHit?.(); } });
       }); });
     });
   }

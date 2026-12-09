@@ -29,7 +29,7 @@ export class BossFx {
         case 'spread': audio.sfxAt('mk_spread'); break;
         case 'towers': audio.sfxAt('mk_tower'); break;
         case 'adds': audio.sfxAt('mk_summon'); for (const a of m.adds) this.v.decal(V(a.x, 0, a.z), { tname: 'magic_02', size: 3.2, color: PURPLE, blend: 'add', alpha: 0.9, dur: 3.4, spin: 1.4, fadeIn: 0.4 }); break;
-        case 'enrage': case 'shatter': audio.sfxAt('mk_raidwide'); break;
+        case 'enrage': case 'shatter': case 'toll12': audio.sfxAt('mk_raidwide'); break;
         default: audio.sfxAt('mk_omen'); break;
       }
     }
@@ -162,6 +162,7 @@ export class BossFx {
         this._burst(1.2, ORANGE);
         W.addTrauma(1); W.tint(0xff6a3a, 1.2);
         break;
+      case 'toll12':
       case 'enrage':
         audio.sfxAt('b_final');
         this._burst(1.6, 0xff2a00);

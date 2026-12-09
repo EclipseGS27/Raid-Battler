@@ -61,6 +61,8 @@ export class World {
   // a called waymark lights up on everyone's floor
   pingWaymark(id) { for (const g of this.waymarks.children) if (g.userData.id === id) g.userData.ping = 1; }
 
+  // a camera move: { dist, height (multipliers on the normal offset), look (y to aim at), orbit (rad/s), focus {x,z}, dur, in, out }
+  cine(shot) { if (this.reduceMotion) return; this.cineShot = { t: 0, ...shot }; }
   addTrauma(v, dx = 0, dz = 0) {
     this.trauma = Math.min(1, this.trauma + v);
     const l = Math.hypot(dx, dz); if (l > 0.01) this.kick.set((-dx / l) * v * 0.35, (-dz / l) * v * 0.35);
@@ -300,8 +302,24 @@ export class World {
     const roll = tr * 0.021 * Math.sin(ph * 1.1 + 4);
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
     this.kick.multiplyScalar(Math.exp(-10 * dt));
-    this.camera.position.set(this.camTarget.x + this.camOffset.x + sx + this.kick.x, this.camOffset.y + sy, this.camTarget.z + this.camOffset.z + this.kick.y);
-    this.camera.lookAt(this.camTarget.x + this.kick.x * 0.5, 0, this.camTarget.z - 0.5 + this.kick.y * 0.5);
+    // cinematic shots (the drop, phase changes, Limit Breaks, the Twelfth Toll, the kill): blend in, hold, blend out
+    let ox = this.camOffset.x, oy = this.camOffset.y, oz = this.camOffset.z, lookY = 0, tx = this.camTarget.x, tz = this.camTarget.z;
+    const c = this.cineShot;
+    if (c) {
+      c.t += dt;
+      if (c.t >= c.dur) this.cineShot = null;
+      else {
+        const w = Math.min(1, c.t / (c.in ?? 0.35)) * Math.min(1, (c.dur - c.t) / (c.out ?? 0.6));
+        const e = w * w * (3 - 2 * w);
+        const ang = (c.orbit ?? 0) * c.t, d = c.dist ?? 1, hh = c.height ?? 1;
+        const cx = ox * Math.cos(ang) + oz * Math.sin(ang), cz = -ox * Math.sin(ang) + oz * Math.cos(ang);
+        ox += (cx * d - ox) * e; oz += (cz * d - oz) * e; oy += (oy * d * hh - oy) * e;
+        lookY = (c.look ?? 1.4) * e;
+        if (c.focus) { tx += (c.focus.x * 0.7 - tx) * e; tz += (c.focus.z * 0.7 - tz) * e; }
+      }
+    }
+    this.camera.position.set(tx + ox + sx + this.kick.x, oy + sy, tz + oz + this.kick.y);
+    this.camera.lookAt(tx + this.kick.x * 0.5, lookY, tz - 0.5 + this.kick.y * 0.5);
     this.camera.rotation.z += roll;
     if (this.fovK > 0.001 || this.camera.fov !== this.baseFov) { this.camera.fov = this.baseFov * (1 - this.fovK); this.camera.updateProjectionMatrix(); this.fovK *= Math.exp(-8 * dt); if (this.fovK < 0.001) this.fovK = 0; }
     if (this.hemi) {

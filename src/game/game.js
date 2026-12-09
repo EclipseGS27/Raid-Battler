@@ -6,7 +6,7 @@
 // 4-slot kit (a global-cooldown weaponskill plus cooldowns), a Second Wind, and a class
 // Limit Break that spends the shared party gauge.
 import * as THREE from 'three';
-import { ARENA_R, BOSS_R, CLASSES, GCD, MOVE_SPEED, ROLL_DIST, ROLL_TIME, ROLL_CD, ENRAGE_AT, DMG, DIFFS, SECOND_WIND, LB_RATE, LB_DPS } from '../config.js';
+import { ARENA_R, BOSS_R, CLASSES, GCD, MOVE_SPEED, ROLL_DIST, ROLL_TIME, ROLL_CD, ENRAGE_AT, PHASE2_AT, TOLL12_AT, DMG, DIFFS, SECOND_WIND, LB_RATE, LB_DPS } from '../config.js';
 import { buildSchedule, resolveMech, addPosition, bossMaxHp, solveSpot, steer, assignTowers, withOwners, TEAM_LEAD, MECH_NAMES, mechName, towerExclude } from '../sim/fight.js';
 import { Boss, IMPACT } from './boss.js';
 import { Vfx, FX } from './vfx.js';
@@ -27,6 +27,21 @@ const BOSS_LINES = {
   wipe: 'Silence.',
   victory: 'The hour... passes...',
   lb: 'What... was THAT?',
+  toll12: 'Hear me count your hours. ALL TWELVE.',
+  toll12Survived: 'You... endured the Twelfth? Then BURN with me!',
+  toll12Wiped: 'And so the hour ends.',
+};
+// the Warden talks back: one line per moment, never twice in a row
+const QUIPS = {
+  death: ['One less voice in the choir.', 'Ring... and fall silent.', 'Did you not hear me coming?', 'The floor remembers you.', 'Off the beat, little bell.'],
+  clean: ['Hm. You listened.', 'In tune. For now.', 'Clever little bells.'],
+  hp75: ['You scratch the bronze. Nothing more.'],
+  hp50: ['Half my voice... and still I ring!'],
+  hp25: ['No... I will NOT be silenced!'],
+  hp10: ['The hour... cannot... end!'],
+  raise: ['Back again? Then fall again.', 'The dead do not stay quiet here.'],
+  firstPull: ['A new choir. How brief.'],
+  manyPulls: ['You again. I know your steps by now.', 'How many times must I silence you?'],
 };
 
 export class Game {
@@ -40,6 +55,12 @@ export class Game {
     this.diffId = DIFFS[setup.diff] ? setup.diff : 'normal';
     this.diff = DIFFS[this.diffId];
     this.groups = buildSchedule(setup.seed, this.n, this.diffId);
+    const guardIdx = this.members.findIndex((m) => m.cls === 'guard');
+    if (guardIdx >= 0 && this.n > 1) for (const g of this.groups) for (const m of g.mechs) {
+      if (m.kind !== 'buster') continue;
+      if (g.t < PHASE2_AT) m.target = guardIdx, m.tank = true;
+      else if (m.target === guardIdx) m.target = (guardIdx + 1 + (g.idx % (this.n - 1))) % this.n;
+    }
     this.maxBossHp = Math.round(bossMaxHp(this.members) * this.diff.hp);
     this.enrageAt = ENRAGE_AT;
     this.timeScale = setup.timeScale ?? 1;
@@ -60,7 +81,7 @@ export class Game {
       return {
         x: Math.cos(a) * 7, z: Math.sin(a) * 7 + 1, rot: Math.PI, hp: def.hp, maxHp: def.hp, down: false, dm: 0, ad: {}, moving: false, vx: 0, vz: 0,
         rollT: 0, rollCd: 0, rollDir: { x: 0, z: 0 }, gcdAt: 0, cd: {}, swAt: 0, combo: 0, comboT: -9,
-        wardUntil: -1, wardFor: [], coverUntil: -1, rampUntil: -1, rallyUntil: -1, rallyFor: [], furyUntil: -1, barrageUntil: -1,
+        wardUntil: -99, wardFor: [], coverUntil: -99, rampUntil: -99, rallyUntil: -99, rallyFor: [], furyUntil: -99, barrageUntil: -99, weakUntil: -99, pend: [], q: null,
         rv: null, ak: 0, akSeen: 0, hits: 0, deaths: 0, healed: 0, taken: 0, absorbUsed: new Set(), lastHitBy: '', vuln: -99,
         lb: 0, lu: 0, ev: [], evN: 0, stepAcc: 0, atkTimer: Math.random(), lbFullSince: -1,
       };
@@ -77,7 +98,7 @@ export class Game {
     this.replayAcc = 0;
     this.announced = new Set();
     this.evSeen = new Set();      // network events already applied
-    this.wallUntil = -1;          // Guard Limit Break, party-wide
+    this.wallUntil = -99;          // Guard Limit Break, party-wide
     this.freeze = 0;
     this.mechFails = 0;
     this.bossFx = new BossFx(this);
@@ -141,8 +162,12 @@ export class Game {
       if (!this.announced.has(key) && this.t >= -n - 0.02 && this.t < -n + 0.5) { this.announced.add(key); audio.sfxAt('count', { n }); if (n === 0) this.ui.flashWord('PULL!'); }
     }
     // the Warden drops from the sky onto the arena during the countdown (skipped when joining late)
-    if (!this.announced.has('intro') && this.t >= -4.3) { this.announced.add('intro'); if (this.t < -3.4) { this.boss.snapTo('intro'); this.boss.play('intro', this.t); } }
-    if (!this.announced.has('line-pull') && this.t >= -3.6) { this.announced.add('line-pull'); this.ui.bossLine(BOSS_LINES.pull); }
+    if (!this.announced.has('intro') && this.t >= -4.3) { this.announced.add('intro'); if (this.t < -3.4) { this.boss.snapTo('intro'); this.boss.play('intro', this.t); this.world.cine({ dist: 1.08, height: 0.5, look: 3.2, dur: 3.1, in: 0.01, out: 1.1 }); } }
+    if (!this.announced.has('line-pull') && this.t >= -3.6) {
+      this.announced.add('line-pull');
+      const many = (this.s.pull ?? 1) >= 4;
+      this.ui.bossLine(many ? QUIPS.manyPulls[(this.s.pull ?? 0) % QUIPS.manyPulls.length] : BOSS_LINES.pull, { voice: true });
+    }
   }
 
   // ---------- local player ----------
@@ -162,7 +187,14 @@ export class Game {
       this.heroes[i].play('Dodge_Forward', { once: true, lock: ROLL_TIME + 0.05, fade: 0.05 });
       this.fx.dust(s.x, s.z, 4, 0xb7a9c2, 0.5);
     }
-    if (inp.slots) inp.slots.forEach((on, k) => { if (on) this.use(i, k); });
+    // ability queue: a press up to 0.45 s early fires the moment the cooldown is up
+    if (inp.slots) inp.slots.forEach((on, k) => {
+      if (!on || this.use(i, k)) return;
+      const sk = this.def(i).skills[k];
+      const left = sk ? (sk.gcd ? this.gcdLeft(i) : this.cdLeft(i, sk.id)) : 9;
+      if (left > 0 && left <= 0.45) s.q = { k, until: this.t + left + 0.2 };
+    });
+    if (s.q) { if (this.t > s.q.until) s.q = null; else if (this.use(i, s.q.k)) s.q = null; }
     if (inp.lb) this.useLb(i);
     if (inp.wind) this.secondWind(i);
     const tx = vx * MOVE_SPEED, tz = vz * MOVE_SPEED;
@@ -195,7 +227,7 @@ export class Game {
     if (Math.hypot(s.x, s.z) - BOSS_R <= def.range + 0.4) return { boss: true };
     return null;
   }
-  _dmgMul(i) { const s = this.st[i]; return (s.furyUntil > this.t ? 1.3 : 1); }
+  _dmgMul(i) { const s = this.st[i]; return (s.furyUntil > this.t ? 1.3 : 1) * (s.weakUntil > this.t ? 0.75 : 1) * (this.coreOpen ? 1.5 : 1); }
   _hit(i, pot, { big = false, quiet = false, key = null } = {}) {
     const s = this.st[i], def = this.def(i), tg = this._target(i);
     if (!tg) return false;
@@ -206,11 +238,11 @@ export class Game {
     else s.dm += dmg;
     s.lb += dmg * LB_RATE.perDamage;
     s.ak++; s.an = key;
+    // the number, crunch and hit-stop wait for the weapon to connect (see _visuals: onHit)
     if (i === this.me && !quiet) {
       const p = tg.add ? tg.add.p : { x: s.x * 0.42, z: s.z * 0.42 };
-      this.fx.number(p.x, tg.add ? 2.4 : 3.6, p.z, `${Math.round(dmg)}${crit ? '!' : ''}`, crit ? '#ffd04d' : '#ffffff', crit || big ? 1.1 : 0.75);
-      audio.sfxAt('strike', { perfect: crit || big, magic: this.members[i].cls === 'medic' });
-      if (big) { this.freeze = Math.max(this.freeze, 0.05); this.world.addTrauma(0.15); }
+      s.pend.push({ at: this.t, x: p.x, y: tg.add ? 2.4 : 3.6, z: p.z, text: `${Math.round(dmg)}${crit ? '!' : ''}`, crit, big });
+      if (s.pend.length > 4) s.pend.shift();
     }
     return true;
   }
@@ -316,6 +348,8 @@ export class Game {
   _lbEffect(i, cls, at) {
     const def = CLASSES[cls];
     this.ui.flashWord(def.lb.name.toUpperCase(), 'gold');
+    const cs = this.st[i];
+    this.world.cine({ dist: 0.68, height: 0.7, look: 1.6, focus: { x: cs.x, z: cs.z }, dur: cls === 'guard' || cls === 'medic' ? 1.5 : 2.1, in: 0.25 });
     this.ui.toast(`${this.members[i].name}: ${def.lb.name}!`, 'good');
     // the gameplay effect applies now; the show (leap, beam, dome) lands a beat later
     if (cls === 'guard') this.wallUntil = at + 8;
@@ -351,7 +385,13 @@ export class Game {
       const downIdx = this.st.findIndex((o, j) => o.down && j !== i);
       const danger = this.groups.find((g) => g.t > this.t && g.t < this.t + 3.5 && !g.mechs.every((mm) => mm.kind === 'adds'));
       const target = this._nearestAdd(s, 30);
-      if (downIdx >= 0 && !danger && m.cls !== 'medic' && !this.st.some((o, j) => j !== i && !o.down && this.members[j].cls === 'medic')) {
+      const medic = this.st.findIndex((o, j) => j !== i && !o.down && this.members[j].cls === 'medic');
+      const raiseFar = medic < 0 || this.cdLeft(medic, 'raise') > 6;
+      // the reviver is whoever stands closest among those who can help
+      const closest = downIdx >= 0 && this.st.map((o, j) => ({ j, d: o.down || this.members[j].cls === 'medic' ? 1e9 : dist(o.x, o.z, this.st[downIdx].x, this.st[downIdx].z) })).sort((a, b) => a.d - b.d)[0].j === i;
+      if (downIdx >= 0 && !danger && m.cls === 'medic' && this.cdLeft(i, 'raise') <= 0 && dist(s.x, s.z, this.st[downIdx].x, this.st[downIdx].z) > 10) {
+        const d = this.st[downIdx]; s.reviving = false; goal = { x: d.x * 0.85, z: d.z * 0.85 };
+      } else if (downIdx >= 0 && !danger && m.cls !== 'medic' && raiseFar && closest) {
         const d = this.st[downIdx]; goal = { x: d.x + 0.6, z: d.z + 0.6 }; s.reviving = dist(s.x, s.z, d.x, d.z) < 1.6;
       } else if (target && !danger && m.cls !== 'guard') {
         s.reviving = false;
@@ -379,11 +419,12 @@ export class Game {
     if (m.cls === 'guard') {
       if (has('buster') && me.mechs.find((mm) => mm.kind === 'buster').target !== i && me.t - this.t < 1.6) this.use(i, 1);
       if (hpF < 0.6 || (has('buster') && me.mechs.find((mm) => mm.kind === 'buster').target === i)) this.use(i, 2);
-      if (soon(['shatter', 'stack', 'spread'], 1.8)) this.use(i, 3);
+      if (soon(['shatter', 'stack', 'spread', 'toll12'], 1.8)) this.use(i, 3);
+      if (soon(['toll12'], 2.2)) { this.use(i, 2); if (this.lbGauge() >= 100) this.useLb(i); }
       this.use(i, 0);
     } else if (m.cls === 'medic') {
       if (this.st.some((o, j) => o.down && j !== i && dist(o.x, o.z, s.x, s.z) < 12)) this.use(i, 3);
-      if (soon(['shatter', 'stack', 'spread', 'towers'], 1.6)) this.use(i, 2);
+      if (soon(['shatter', 'stack', 'spread', 'towers', 'toll12'], 1.6)) this.use(i, 2);
       const low = this.st.some((o) => !o.down && o.hp / o.maxHp < 0.72 && dist(o.x, o.z, s.x, s.z) < 14);
       if (low) this.use(i, 1); else this.use(i, 0);
     } else if (m.cls === 'striker') {
@@ -399,7 +440,10 @@ export class Game {
     if (full && s.lbFullSince < 0) s.lbFullSince = this.t; else if (!full) s.lbFullSince = -1;
     const humanParty = this.members.some((mm, j) => !mm.bot && !(self && j === i));
     const waited = s.lbFullSince >= 0 && this.t - s.lbFullSince > (humanParty ? 12 : 1);
-    if (full && waited && !soon(['cleave', 'inout', 'spread', 'stack', 'towers', 'buster'], 2.5)) {
+    // save the bar for the Twelfth Toll when there is a Guard to spend it
+    const guardUp = this.st.some((o, j) => !o.down && this.members[j].cls === 'guard');
+    const holdFor12 = guardUp && m.cls !== 'guard' && this.toll12G && !this.resolved.has(this.toll12G.mechs[0].id) && this.toll12G.t - this.t < 50;
+    if (full && waited && !holdFor12 && !soon(['cleave', 'inout', 'spread', 'stack', 'towers', 'buster'], 2.5)) {
       const downs = this.st.filter((o) => o.down).length;
       if (m.cls === 'medic' && downs >= 2) this.useLb(i);
       else if ((m.cls === 'striker' || m.cls === 'ranger') && downs < 2) this.useLb(i);
@@ -467,16 +511,60 @@ export class Game {
     }
     if (!this.groups.some((g) => g.t > t - 0.3 && g.t - t < 3.2 && g.mechs.some((m) => m.rev))) this.boss.blue = Math.max(0, this.boss.blue - 0.05);
     if (this.boss.charge > 0 && !this.groups.some((g) => g.t > t && g.t - t < 2)) this.boss.charge = Math.max(0, this.boss.charge - 0.05);
+    // the Twelfth Toll: twelve strikes counted across its long cast, the twelfth on the hit
+    const tg = this.toll12G ??= this.groups.find((gg) => gg.mechs[0].kind === 'toll12') ?? false;
+    if (tg && !this.resolved.has(tg.mechs[0].id)) {
+      const lead = this.castLead(tg), start = tg.t - lead;
+      if (t >= start) {
+        if (!this.announced.has('t12')) {
+          this.announced.add('t12');
+          this.ui.bossLine(BOSS_LINES.toll12, { voice: true });
+          this.ui.phaseCard('The Twelfth Toll', 'Survive it together: Ward, Rally, Rampart, Bronze Wall');
+          this.boss.play('summon', t); audio.sfxAt('roar', { rate: 0.6 }); this.world.addTrauma(0.6); this.world.tint(0xff2a00, 1.4);
+          this.world.cine?.({ dist: 1.35, height: 1.2, dur: lead + 1.2 });
+        }
+        const k = Math.min(12, Math.floor(((t - start) / lead) * 12 + 1e-6));
+        if (k > (this.tollK || 0)) {
+          this.tollK = k;
+          this.ui.tollCount(k);
+          audio.sfxAt('toll', { big: k >= 10 });
+          this.fx.shockwave(0, 0, 1, 3 + k * 0.7, 0.7, k >= 10 ? 0xff2a00 : 0xff7a1a);
+          this.world.addTrauma(0.05 + k * 0.025);
+        }
+        this.boss.charge = Math.max(this.boss.charge, (t - start) / lead);
+        const me = this.st[this.me];
+        if (!this.announced.has('t12lb') && tg.t - t < 4 && this.lbGauge() >= 100 && this.members[this.me].cls === 'guard' && !me.down) { this.announced.add('t12lb'); this.ui.flashWord('BRONZE WALL NOW!', 'gold'); audio.sfxAt('lbready'); }
+      }
+    }
+    const hpF = this.bossHp() / this.maxBossHp;
+    for (const [k, th] of [['hp10', 0.1], ['hp25', 0.25], ['hp50', 0.5], ['hp75', 0.75]]) if (hpF < th && !this.announced.has(k)) { ['hp10', 'hp25', 'hp50', 'hp75'].slice(['hp10', 'hp25', 'hp50', 'hp75'].indexOf(k)).forEach((kk) => this.announced.add(kk)); this._quip(k, 1, true); break; }
     if (t > this.enrageAt - 25 && !this.announced.has('enrage')) {
       this.announced.add('enrage'); this.ui.bossLine(BOSS_LINES.enrage); this.ui.flashWord('25 SECONDS', 'red');
       audio.setLayer(2); audio.sfxAt('roar', { rate: 0.7 }); this.boss.enraged = true; this.world.addTrauma(0.5);
     }
   }
 
+  // the party lived through the Twelfth Toll: the shell cracks open and the core takes +50%
+  _afterToll12() {
+    if (this.st.every((s) => s.down)) { this.ui.bossLine(BOSS_LINES.toll12Wiped); return; }
+    this.coreOpen = true; this.phase = 3;
+    this.boss.enraged = true;
+    this.ui.bossLine(BOSS_LINES.toll12Survived, { voice: true });
+    setTimeout(() => !this.over && this.ui.phaseCard('The Core is Open', 'The Warden takes 50% more damage. BURN IT!'), 900);
+    this.ui.whiteout(0.85); this.world.tint(0xff4a1a, 1.6); this.world.addTrauma(1); this.world.fovPunch(0.1);
+    this.freeze = Math.max(this.freeze, 0.3);
+    audio.setLayer(2); audio.sfxAt('shatter');
+    this.bossFx._burst(1.3, 0xff3a10);
+    const alive = this.st.filter((s) => !s.down).length;
+    if (alive === this.n) this.ui.toast('Nobody fell to the Twelfth Toll!', 'good');
+  }
+
   _phase2() {
     this.phase = 2; this.boss.setPhase(2); audio.setLayer(1);
-    this.ui.phaseCard('Phase 2', 'Two attacks at once');
-    this.ui.bossLine(BOSS_LINES.shatter);
+    // the card waits for the whiteout and the burst to clear
+    setTimeout(() => !this.over && this.ui.phaseCard('Phase 2', 'Two attacks at once'), 1100);
+    this.ui.bossLine(BOSS_LINES.shatter, { voice: true });
+    this.world.cine?.({ dist: 0.8, height: 0.85, dur: 1.6 });
     this.freeze = 0.25;
     this.world.addTrauma(0.9); this.world.fovPunch(0.06);
     this.world.tint(0xff6a3a, 1.2);
@@ -491,6 +579,7 @@ export class Game {
     else if (kinds.includes('buster')) { const b = g.mechs.find((m) => m.kind === 'buster'); this.boss.play('punch', t0, { target: this.st[b.target] }); }
     else if (kinds.includes('adds')) return;
     else if (kinds.includes('shatter')) this.boss.play('toll', t0);
+    else if (kinds.includes('toll12')) this.boss.play('slam', t0);
     else if (kinds.includes('enrage')) this.boss.play('slam', t0);
     else this.boss.play('cast', t0);
     this.bossFx.strikeStart(g);
@@ -506,13 +595,17 @@ export class Game {
     const { dmg, why } = resolveMech(m, ctx);
     const scale = m.kind === 'enrage' ? 1 : this.diff.dmg * (t < this.diff.rehearsal ? 0.5 : 1);
     (this.debugLog ||= []).push({ t: Math.round(t * 10) / 10, kind: m.kind, extra: m.dir ?? m.out ?? m.target, dmg: dmg.map((d) => Math.round(d * scale)), why });
+    const raidwide = ['shatter', 'enrage', 'toll12'].includes(m.kind);
+    let anyFail = false;
     for (let i = 0; i < this.n; i++) {
       if (!this.owns(i)) continue;
-      const failed = dmg[i] * scale >= 12 && !/clean|soaked|shared by [34]|covered/.test(why[i]) && !['shatter', 'enrage'].includes(m.kind);
-      if (failed) this.mechFails++;
-      if (dmg[i] > 0) this._damage(i, dmg[i] * scale, why[i], m);
-      if (!failed && this.alive(i) && !['shatter', 'enrage'].includes(m.kind)) this.st[i].lb += LB_RATE.clean;
+      const failed = dmg[i] * scale >= 12 && !/clean|soaked|shared by [34]|covered/.test(why[i]) && !raidwide;
+      if (failed) { this.mechFails++; anyFail = true; }
+      if (dmg[i] > 0) this._damage(i, dmg[i] * scale, why[i], m, failed);
+      if (!failed && this.alive(i) && !raidwide) this.st[i].lb += LB_RATE.clean;
     }
+    if (m.kind === 'toll12') this._afterToll12();
+    else if (!raidwide && !anyFail && m.kind !== 'adds' && Math.random() < 0.18) this._quip('clean');
   }
 
   _mitigation(i) {
@@ -525,7 +618,7 @@ export class Game {
     return k;
   }
 
-  _damage(i, amount, reason, m) {
+  _damage(i, amount, reason, m, failed = false) {
     const s = this.st[i];
     if (s.down) return;
     if (amount < 9000) amount *= this._mitigation(i);
@@ -542,9 +635,10 @@ export class Game {
     const rk = String(reason).replace(/ \(.*\)/, '');
     (this.hurtLog ||= {})[rk] = (this.hurtLog[rk] || 0) + amount;
     const serious = amount >= 25;
-    if (serious) { s.hits++; if (m && m.kind !== 'enrage') s.vuln = this.t + 12; }
-    s.hp -= amount; s.taken += amount;
-    s.lastHitBy = reason;
+    // Vulnerability is the price of a mistake, never of doing a mechanic right
+    if (failed) { s.hits++; s.vuln = this.t + 12; }
+    s.hp -= amount; if (amount < 9000) s.taken += amount;
+    s.lastHitBy = reason; s.lastKind = m?.kind ?? (reason.includes('swat') ? 'swat' : reason.includes('skeleton') ? 'addRing' : ''); s.lastHitT = this.t; s.lastHitAmt = amount;
     this.heroes[i].hit(s.rampUntil > this.t);
     this.fx.number(s.x, 2.5, s.z, `-${amount}`, i === this.me ? 'me' : 'ally');
     if (i === this.me) {
@@ -555,10 +649,12 @@ export class Game {
     }
     if (s.hp <= 0) {
       s.hp = 0; s.down = true; s.deaths++;
+      (this.deathLog ||= []).push({ t: this.t, i, reason });
       this.heroes[i].setDown(true);
       audio.sfxAt('ko');
       if (i === this.me) { this.freeze = 0.15; try { navigator.vibrate?.(80); } catch (e) { /* */ } }
       this.ui.toast(`${this.members[i].name} is down: ${reason}`, 'bad');
+      if (m?.kind !== 'enrage' && m?.kind !== 'toll12' && !this.over) this._quip('death', 0.55);
     }
   }
 
@@ -579,7 +675,8 @@ export class Game {
     const p = this.st[tgt];
     if (!this.boss.action) this.boss.play('swat', this.t, { target: p });
     FX.hit(this.vfx, V3(p.x, p.z, 1.1), 0xff7a3a, 1.2);
-    if (this.owns(tgt)) this._damage(tgt, 12 * this.diff.dmg, 'the Warden\'s swat', null);
+    const tank = this.members[tgt].cls === 'guard';
+    if (this.owns(tgt)) this._damage(tgt, (tank ? 13 : 22) * this.diff.dmg, tank ? 'the Warden\'s swat' : 'the Warden\'s swat (no Guard holding it)', null);
     audio.sfxAt('impact', { vol: tgt === this.me ? 1 : 0.35 });
   }
 
@@ -604,6 +701,20 @@ export class Game {
     s.down = false; s.hp = Math.round(s.maxHp * frac);
     this.heroes[i].setDown(false); audio.sfxAt('revive'); this.fx.shockwave(s.x, s.z, 0.3, 2, 0.5, 0x7dffc4);
     this.ui.toast(`${this.members[i].name} is back up`, 'good');
+    // raised (not by the Medic's Limit Break): Weakness, 25% less damage for 12 s
+    if (frac < 1) s.weakUntil = this.t + 12;
+    if (Math.random() < 0.3) this._quip('raise');
+  }
+
+  // the Warden reacts (a line at most every 9 s, never the same one twice in a row)
+  _quip(kind, chance = 1, force = false) {
+    if (this.over || Math.random() > chance) return;
+    if (!force && this.t - (this.lastQuipT ?? -99) < 9) return;
+    const pool = (QUIPS[kind] || []).filter((l) => l !== this.lastQuip);
+    if (!pool.length) return;
+    const line = pool[Math.floor(Math.random() * pool.length)];
+    this.lastQuip = line; this.lastQuipT = this.t;
+    this.ui.bossLine(line);
   }
   _revives(dt) {
     for (let i = 0; i < this.n; i++) {
@@ -640,9 +751,10 @@ export class Game {
     if (kind === 'victory') {
       this.boss.kill(); audio.sfxAt('victory'); this.heroes.forEach((h, i) => { if (!this.st[i].down) h.cheer(); });
       this.world.addTrauma(0.5);
-      this.ui.bossLine(BOSS_LINES.victory); this.ui.flashWord('BELL SILENCED', 'gold');
+      this.ui.bossLine(BOSS_LINES.victory, { voice: true }); this.ui.flashWord('BELL SILENCED', 'gold');
+      this.world.cine?.({ dist: 0.75, height: 0.8, dur: 4, orbit: 0.5 });
     } else { audio.sfxAt('wipe'); this.ui.bossLine(BOSS_LINES.wipe); this.world.tint(0x6a5a8a, 2); }
-    setTimeout(() => this.ui.fightOver(this), kind === 'victory' ? 3800 : 3000);
+    setTimeout(() => { if (!this.disposed) this.ui.fightOver(this); }, kind === 'victory' ? 4200 : 2400);
   }
 
   // ---------- networking ----------
@@ -651,7 +763,7 @@ export class Game {
     return {
       s: [R(b.x), R(b.z), R(b.rot), b.moving ? 1 : 0, b.down ? 1 : 0, Math.round(b.hp), b.ak], an: b.an || null,
       dm: Math.round(b.dm), ad: this._roundAd(b.ad), cv: R(b.coverUntil), wd: [R(b.wardUntil), b.wardFor], rv: b.rv ? [b.rv[0], R(b.rv[1])] : null,
-      bf: [R(b.rampUntil), R(b.rallyUntil), b.rallyFor, R(b.furyUntil), R(b.barrageUntil)],
+      bf: [R(b.rampUntil), R(b.rallyUntil), b.rallyFor, R(b.furyUntil), R(b.barrageUntil), R(b.weakUntil)],
       st: [b.hits, b.deaths, Math.round(b.healed), Math.round(b.taken)], lb: Math.round(b.lb * 10) / 10, lu: b.lu, ev: b.ev,
     };
   }
@@ -690,7 +802,7 @@ export class Game {
     s.dm = +pr.dm || 0;
     s.coverUntil = +pr.cv || -1;
     if (Array.isArray(pr.wd)) { s.wardUntil = +pr.wd[0] || -1; s.wardFor = Array.isArray(pr.wd[1]) ? pr.wd[1] : []; }
-    if (Array.isArray(pr.bf)) { s.rampUntil = +pr.bf[0] || -1; s.rallyUntil = +pr.bf[1] || -1; s.rallyFor = Array.isArray(pr.bf[2]) ? pr.bf[2] : []; s.furyUntil = +pr.bf[3] || -1; s.barrageUntil = +pr.bf[4] || -1; }
+    if (Array.isArray(pr.bf)) { s.rampUntil = +pr.bf[0] || -1; s.rallyUntil = +pr.bf[1] || -1; s.rallyFor = Array.isArray(pr.bf[2]) ? pr.bf[2] : []; s.furyUntil = +pr.bf[3] || -99; s.barrageUntil = +pr.bf[4] || -99; s.weakUntil = +pr.bf[5] || -99; }
     s.rv = Array.isArray(pr.rv) ? pr.rv : null;
     if (pr.ad && typeof pr.ad === 'object') s.ad = { ...pr.ad };
     if (Array.isArray(pr.st)) { s.hits = +pr.st[0] || 0; s.deaths = +pr.st[1] || 0; s.healed = +pr.st[2] || 0; s.taken = +pr.st[3] || 0; }
@@ -705,6 +817,13 @@ export class Game {
       else if (ev.k === 'lb' && CLASSES[ev.cls]) this._lbEffect(i, ev.cls, +ev.t || this.t);
       else if (ev.k === 'fx') this.skillFx.skill(i, ev.s, typeof ev.tgt === 'number' ? ev.tgt : -1);
     }
+  }
+  // my hit connects: number, crit chime, hit-stop and shake scaled to the blow
+  _landHit(s) {
+    const h = s.pend.shift(); if (!h) return;
+    this.fx.number(h.x, h.y, h.z, h.text, h.crit ? '#ffd04d' : '#ffffff', h.crit || h.big ? 1.15 : 0.78);
+    if (h.crit) audio.sfxAt('strike', { perfect: true, vol: 0.5 });
+    if (h.big || h.crit) { this.freeze = Math.max(this.freeze, h.big ? 0.07 : 0.04); this.world.addTrauma(h.big ? 0.18 : 0.08); }
   }
   // ---------- visuals ----------
   _visuals(rawDt) {
@@ -722,6 +841,7 @@ export class Game {
         const r = Math.hypot(s.x, s.z) || 1;
         const tp = add ? V3(add.p.x, add.p.z, 1) : V3((s.x / r) * BOSS_R * 0.9, (s.z / r) * BOSS_R * 0.9, 2 + Math.random() * 0.6);
         this.skillFx.attack(i, s.an, tp, () => {
+          if (i === this.me) this._landHit(s);
           if (!add) { this.boss.hurt = Math.max(this.boss.hurt, 0.3); if (i === this.me) this.boss.squash = Math.max(this.boss.squash, 0.5); }
           else { this.adds.get(add.id)?.ent.flash?.(); if (i === this.me && Math.random() < 0.4) audio.sfxAt('skhurt'); }
         });
@@ -729,6 +849,9 @@ export class Game {
       h.bubble.visible = this.st.some((w) => w.wardUntil >= t && w.wardFor.includes(i) && !s.absorbUsed.has(`${this.st.indexOf(w)}:${w.wardUntil}`));
       h.setAura(s.rampUntil > t || this.wallUntil > t ? 0x4da3ff : s.furyUntil > t ? 0xff6fb5 : s.barrageUntil > t ? 0x5ee0ff : null);
     }
+    // a hit whose swing never connected (target moved, hero went down) still shows its number
+    const ms = this.st[this.me];
+    if (ms && ms.pend.length && t - ms.pend[0].at > 0.9) this._landHit(ms);
     for (const [id, a] of this.adds) a.ent.update(dt, addPosition(a.add, a.spawnT, t), Math.max(0, 1 - this.addDamage(id) / a.add.hp), this.world.camera);
     let focus = null, best = 1e9;
     for (let i = 0; i < this.n; i++) if (!this.st[i].down) { const d = Math.hypot(this.st[i].x, this.st[i].z); if (d < best) { best = d; focus = this.st[i]; } }
@@ -753,6 +876,7 @@ export class Game {
   }
 
   dispose() {
+    this.disposed = true;
     this.tele.clear();
     this.heroes.forEach((h) => h.dispose());
     for (const [, a] of this.adds) a.ent.dispose();

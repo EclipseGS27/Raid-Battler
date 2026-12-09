@@ -4,6 +4,7 @@ export const BOSS_R = 1.9;          // boss body radius (players can't walk thro
 export const BEAT = 0.5;            // 120 BPM: mechanic resolves land on beats
 export const ENRAGE_AT = 240;       // Final Toll
 export const PHASE2_AT = 84;
+export const TOLL12_AT = 198;      // the Twelfth Toll: a fake enrage the party must mitigate, then the core burn
 export const MOVE_SPEED = 5.2;
 export const ROLL_DIST = 3.2;
 export const ROLL_TIME = 0.32;
@@ -68,7 +69,7 @@ export const BOT_NAMES = ['Mira', 'Tobin', 'Sefa', 'Rook', 'Nell', 'Juno', 'Pax'
 
 export const DMG = {
   cleave: 150, inout: 70, spreadOverlap: 55, spreadBase: 10, stackTotal: 150, towerSoak: 20,
-  towerMiss: 35, buster: 78, busterCovered: 30, addRing: 30,
+  towerMiss: 35, buster: 78, busterCovered: 30, addRing: 30, toll12: 135,
 };
 
 // Difficulty tiers. dmg scales DMG; lead scales how early the team sees a telegraph;
@@ -77,9 +78,9 @@ export const DMG = {
 // Difficulty tiers. dmg scales attack damage; lead scales cast times (how early telegraphs show);
 // hp scales boss HP; twist: Savage's reversed sweeps; react: bot reaction time.
 export const DIFFS = {
-  story:  { name: 'Story',  dmg: 0.45, lead: 1.3,  hp: 0.8,  twist: false, react: 0.35, rehearsal: 30 },
-  normal: { name: 'Normal', dmg: 0.7,  lead: 1.0,  hp: 1.0,  twist: false, react: 0.5,  rehearsal: 20 },
-  savage: { name: 'Savage', dmg: 1.0,  lead: 0.72, hp: 1.1,  twist: true,  react: 0.45, rehearsal: 0 },
+  story:  { name: 'Story',  dmg: 0.6,  lead: 1.3,  hp: 0.9,  twist: false, react: 0.35, rehearsal: 20 },
+  normal: { name: 'Normal', dmg: 0.8,  lead: 1.0,  hp: 1.25, twist: false, react: 0.5,  rehearsal: 12 },
+  savage: { name: 'Savage', dmg: 1.0,  lead: 0.85, hp: 1.6,  twist: true,  react: 0.45, rehearsal: 0 },
 };
 export const DIFF_IDS = Object.keys(DIFFS);
 

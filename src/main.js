@@ -45,7 +45,7 @@ ui.renderNow = () => world?.render();
   applySkin().catch(() => {});
   await Promise.all([loadAssets((k) => ui.bootProgress(k)), loadVfx().catch((e) => console.warn('vfx textures failed', String(e)))]);
   if (!world) {
-    document.querySelector('#boot .tag').textContent = 'Call It! needs 3D graphics (WebGL), which this browser or device has turned off. Try a recent Chrome, Edge, Safari or Firefox.';
+    document.querySelector('#boot .tag').textContent = 'One More Pull needs 3D graphics (WebGL), which this browser or device has turned off. Try a recent Chrome, Edge, Safari or Firefox.';
     document.querySelector('#boot .bar').style.display = 'none';
     console.info('models loaded: ' + window.__modelsLoaded);
     return;
@@ -72,7 +72,19 @@ function updateOnlineNote() {
 const unlock = () => { audio.unlock(); if (!game && audio.musicMode === 'off' && !prefs.muted) audio.startMusic('menu'); };
 addEventListener('pointerdown', unlock, { once: false });
 addEventListener('keydown', unlock, { once: false });
-document.addEventListener('click', (e) => { if (e.target.closest('button')) audio.sfxAt('click'); });
+// menu sounds: confirm on primary buttons, back on back/quit, a soft tick on hover
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (/back|quit|close|swap/i.test(b.id) || /back/i.test(b.textContent)) audio.sfxAt('back');
+  else if (b.classList.contains('primary') || /Go|Retry|Solo|Start|Ready/.test(b.id)) audio.sfxAt('ok');
+  else audio.sfxAt('click');
+});
+let lastHover = null;
+document.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const b = e.target.closest('button, .cls'); if (b === lastHover) return; lastHover = b;
+  if (b && !b.disabled && !document.body.classList.contains('inFight')) audio.sfxAt('hover');
+});
 
 // ---------- title ----------
 $('bSolo').onclick = () => openSetup('solo');
@@ -141,7 +153,13 @@ $('bQuit').onclick = async () => {
   if (online) { net.set({ f: null, lob: lobbyState() }, true); ui.show('lobby'); renderLobby(); } else toMenu();
 };
 let confirmQuit = false;
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && game && !game.over) $('bQuit').click(); });
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && game && !game.over) $('bQuit').click();
+  // R: pull again straight from the results (solo), or skip the wipe pause
+  if ((e.key === 'r' || e.key === 'R') && !e.repeat && game && !game.s.online && game.over && !e.target.closest?.('input')) {
+    if (ui.current === 'results' || game.overT > 0.8) $('bRetry').click();
+  }
+});
 
 // ---------- results ----------
 const origOver = ui.fightOver.bind(ui);
