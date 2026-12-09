@@ -8,19 +8,19 @@ await MeshoptEncoder.ready;
 import fs from 'node:fs';
 import path from 'node:path';
 
-const SRC = '/home/claude/assets-src';
+const SRC = process.env.KAYKIT_SRC || '/home/claude/assets-src';
 const OUT = path.resolve('public/models');
 fs.mkdirSync(OUT, { recursive: true });
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
 
 // every class shares these; each class adds the moves its kit uses
 const COMMON = ['Idle', 'Running_A', 'Death_A', 'Death_A_Pose', 'Hit_A', 'Hit_B', 'Cheer', 'Dodge_Forward', 'Dodge_Backward', 'Dodge_Left', 'Dodge_Right',
-  'Lie_StandUp', 'Interact', 'Use_Item', 'Jump_Full_Short'];
+  'Lie_StandUp', 'Interact', 'Use_Item', 'Jump_Full_Short', 'Jump_Full_Long', 'Jump_Start', 'Jump_Idle', 'Jump_Land', 'Spellcast_Raise'];
 const CLASS_ANIMS = {
-  Knight: ['1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Stab', 'Block', 'Blocking', 'Block_Hit', 'Block_Attack'],
-  Barbarian: ['2H_Melee_Idle', '2H_Melee_Attack_Chop', '2H_Melee_Attack_Slice', '2H_Melee_Attack_Spin', '2H_Melee_Attack_Stab', '2H_Melee_Attack_Spinning', 'Jump_Full_Long'],
-  Mage: ['Spellcasting', 'Spellcast_Shoot', 'Spellcast_Raise', 'Spellcast_Long', '2H_Melee_Attack_Stab'],
-  Rogue: ['1H_Ranged_Shoot', '1H_Ranged_Shooting', '1H_Ranged_Aiming', 'Throw', 'Dualwield_Melee_Attack_Stab'],
+  Knight: ['1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Stab', 'Block', 'Blocking', 'Block_Hit', 'Block_Attack', 'Unarmed_Melee_Attack_Kick', '2H_Melee_Attack_Chop', '2H_Melee_Attack_Spin'],
+  Barbarian: ['2H_Melee_Idle', '2H_Melee_Attack_Chop', '2H_Melee_Attack_Slice', '2H_Melee_Attack_Spin', '2H_Melee_Attack_Stab', '2H_Melee_Attack_Spinning', 'Unarmed_Melee_Attack_Kick', 'Dualwield_Melee_Attack_Chop'],
+  Mage: ['Spellcasting', 'Spellcast_Shoot', 'Spellcast_Long', '2H_Melee_Attack_Stab', '1H_Melee_Attack_Slice_Diagonal'],
+  Rogue: ['1H_Ranged_Shoot', '1H_Ranged_Shooting', '1H_Ranged_Aiming', '1H_Ranged_Reload', 'Throw', 'Dualwield_Melee_Attack_Stab'],
 };
 const SKEL_ANIMS = ['Walking_D_Skeletons', 'Spawn_Ground_Skeletons', 'Death_C_Skeletons', 'Idle', 'Hit_A', 'Taunt', '1H_Melee_Attack_Chop', 'Running_C', 'Skeletons_Awaken_Floor'];
 
@@ -68,8 +68,9 @@ const findFile = (dir, base) => {
   }
   return null;
 };
-for (const p of PROPS) {
-  const f = findFile(SRC + '/KayKit-Dungeon-Remastered-1.0', p);
+const DUN = SRC + '/KayKit-Dungeon-Remastered-1.0';
+for (const p of fs.existsSync(DUN) ? PROPS : []) {
+  const f = findFile(DUN, p);
   if (!f) { console.log('missing', p); continue; }
   const doc = await io.read(f);
   await doc.transform(dedup(), weld(), prune());
