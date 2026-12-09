@@ -209,7 +209,7 @@ export class Telegraphs {
         const parts = ctx.members.map((_, i) => {
           const s = new THREE.Group();
           const o = omen({ R: 3 });
-          const mk = headMarker('spread', 1.3);
+          const mk = headMarker('spread', 1.7);
           s.add(o); G.add(s, mk);
           return { s, o, mk, i };
         });
@@ -218,7 +218,7 @@ export class Telegraphs {
           for (const p of parts) {
             const P = c.pos(p.i); p.s.position.set(P.x, 0, P.z); p.mk.position.x = P.x; p.mk.position.z = P.z;
             p.s.visible = p.mk.visible = c.alive[p.i];
-            driveOmen(p.o, k, since, now()); driveMarker(p.mk, age, since, now(), 3.05);
+            driveOmen(p.o, k, since, now()); driveMarker(p.mk, age, since, now(), 3.7);
           }
         } };
       }
@@ -228,16 +228,16 @@ export class Telegraphs {
         s.add(o);
         const chev = [];
         for (let i = 0; i < 4; i++) { const c = new THREE.Mesh(this.geo.chevron, mat(GOLD_RIM, 0.95, true)); c.renderOrder = 3; s.add(c); chev.push(c); }
-        const mk = headMarker('stack', 1.5);
+        const mk = headMarker('stack', 2);
         G.add(s, mk);
-        if (caller) { const l = makeLabel(`ALL ON ${name(m.target)}`, { color: '#2e1a33', bg: '#ffd04d', scale: 0.9 }); l.position.set(0, 4.3, 0); s.add(l); }
+        if (caller) { const l = makeLabel(`ALL ON ${name(m.target)}`, { color: '#2e1a33', bg: '#ffd04d', scale: 0.9 }); l.position.set(0, 5.3, 0); s.add(l); }
         G.position.y = 0.05;
         return { group: G, update: (k, after, c, since, age) => {
           const P = c.pos(m.target); s.position.set(P.x, 0, P.z); mk.position.x = P.x; mk.position.z = P.z;
           s.visible = mk.visible = c.alive[m.target];
           const ph = (performance.now() / 600) % 1;
           chev.forEach((cv, i) => { const a = (i / 4) * Math.PI * 2 + performance.now() / 900; const r = 2.6 - ph * 1.2; cv.position.set(Math.cos(a) * r, 0.02, Math.sin(a) * r); cv.rotation.y = -a + Math.PI / 2; cv.material.opacity = (1 - ph) * (since < 0 ? 1 : 0); });
-          driveOmen(o, k, since, now()); driveMarker(mk, age, since, now(), 3.2);
+          driveOmen(o, k, since, now()); driveMarker(mk, age, since, now(), 3.9);
         } };
       }
       case 'towers': {
@@ -269,14 +269,14 @@ export class Telegraphs {
         const o = omen({ R: 3, color: RED, rim: 0xffb0a0 });
         const ring = new THREE.Mesh(this.geo.ring, mat(RED, 0.95, true)); ring.scale.setScalar(1.25); ring.renderOrder = 3;
         s.add(o, ring);
-        const mk = headMarker('buster', 1.6);
-        if (caller) { const l = makeLabel(`${name(m.target)} RUN OUT`, { color: '#fff', bg: '#ff5a1f', scale: 0.9 }); l.position.set(0, 4.4, 0); s.add(l); }
+        const mk = headMarker('buster', 2);
+        if (caller) { const l = makeLabel(`${name(m.target)} RUN OUT`, { color: '#fff', bg: '#ff5a1f', scale: 0.9 }); l.position.set(0, 5.3, 0); s.add(l); }
         G.add(s, mk); G.position.y = 0.05;
         return { group: G, update: (k, after, c, since, age) => {
           const P = c.pos(m.target); s.position.set(P.x, 0, P.z); mk.position.x = P.x; mk.position.z = P.z;
           s.visible = mk.visible = c.alive[m.target];
           ring.scale.setScalar(1.25 + (1 - k) * 1.5); ring.material.opacity = since < 0 ? 0.9 : 0;
-          driveOmen(o, k, since, now()); driveMarker(mk, age, since, now(), 3.3);
+          driveOmen(o, k, since, now()); driveMarker(mk, age, since, now(), 3.9);
         } };
       }
       case 'adds': {

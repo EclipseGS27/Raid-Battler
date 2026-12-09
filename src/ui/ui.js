@@ -3,6 +3,7 @@ import { CLASSES, CLASS_IDS, ARENA_R, DIFFS, GCD, SECOND_WIND } from '../config.
 import { MECH_NAMES, mechName } from '../sim/fight.js';
 import { fmtTime, esc, DIR4 } from '../util/math.js';
 import { audio } from '../audio/audio.js';
+import { icon } from './skin.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -78,6 +79,11 @@ export class UI {
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
     setTimeout(() => el.classList.remove('show'), 2200);
   }
+  // a full-screen flash (the Final Toll, the bell bursting)
+  whiteout(k = 1) {
+    const el = $('whiteout'); if (!el) return;
+    el.style.setProperty('--k', k); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  }
   flashSlot(k, kind) {
     const el = $('s' + (k + 1)); if (!el) return;
     el.classList.remove('used', 'oor'); void el.offsetWidth; el.classList.add(kind);
@@ -89,7 +95,10 @@ export class UI {
     this.show('hud');
     $('diffTag').textContent = game.diff.name;
     const def = CLASSES[game.members[game.me].cls];
-    def.skills.forEach((sk, k) => { const el = $('s' + (k + 1)); el.querySelector('b').textContent = sk.name; el.title = `${sk.name}: ${sk.text}${sk.cd ? ` (${sk.cd} s)` : ''}`; el.style.setProperty('--c', def.color); });
+    const cls = game.members[game.me].cls;
+    const setIcon = (el, id) => { let ic = el.querySelector('.ic'); if (!ic) { ic = document.createElement('em'); ic.className = 'ic'; el.prepend(ic); } ic.innerHTML = icon(id); };
+    def.skills.forEach((sk, k) => { const el = $('s' + (k + 1)); el.querySelector('b').textContent = sk.name; el.title = `${sk.name}: ${sk.text}${sk.cd ? ` (${sk.cd} s)` : ''}`; el.style.setProperty('--c', def.color); setIcon(el, `${cls}_${sk.id}`); });
+    setIcon($('sWind'), 'wind'); setIcon($('sRoll'), 'roll'); setIcon($('sRevive'), 'revive'); setIcon($('sLb'), `${cls}_lb`);
     $('sWind').title = `Second Wind: heal 30% of your HP (${SECOND_WIND.cd} s)`;
     $('lbName').textContent = def.lb.name; $('sLb').title = `${def.lb.name}: ${def.lb.text}`;
     $('party').innerHTML = game.members.map((m, i) => `<div class="pm ${i === game.me ? 'me' : ''}" id="pm${i}" style="--c:${CLASSES[m.cls].color}"><div class="top"><span>${esc(m.name)}</span><small>${CLASSES[m.cls].role}${m.bot ? ' · bot' : ''} <em class="vuln" title="Vulnerable: next hit +30%">VULN</em></small></div><div class="hpb"><i></i><span></span></div></div>`).join('');
@@ -118,7 +127,9 @@ export class UI {
       cast.classList.add('on');
       const lead = g.castLead(next);
       $('castFill').style.transform = `scaleX(${1 - (next.t - t) / lead})`;
-      $('castText').textContent = next.mechs.map((m) => mechName(m)).join(' + ');
+      const nm = next.mechs.map((m) => mechName(m)).join(' + ');
+      if (nm !== this._castName) { this._castName = nm; $('castText').textContent = nm; }
+      $('castLeft').textContent = (next.t - t).toFixed(1);
       cast.classList.toggle('blue', next.mechs.some((m) => m.rev));
     } else cast.classList.remove('on');
     g.members.forEach((m, i) => {

@@ -331,3 +331,42 @@ kbd{display:inline-block;border:1px solid var(--line);border-bottom-width:3px;bo
   .hotbar{gap:5px}
   .slot{width:58px;height:50px}#s1{width:70px;height:58px}
 }
+
+/* ---- skin: Kenney Fantasy UI Borders (CC0) tinted brass, game-icons.net skill icons (CC BY 3.0) ---- */
+.whiteout{position:fixed;inset:0;background:#fff6e0;opacity:0;pointer-events:none;z-index:20}
+.whiteout.on{animation:whiteout .9s ease-out}
+@keyframes whiteout{0%{opacity:var(--k,1)}100%{opacity:0}}
+.slot .ic{display:block;width:28px;height:28px;position:relative;z-index:2;font-style:normal;margin-bottom:2px;filter:drop-shadow(0 1px 1px #000) drop-shadow(0 0 6px color-mix(in srgb,var(--c,#fff) 45%,transparent))}
+.slot .ic svg{display:block;width:100%;height:100%;fill:var(--c,#f6eef7)}
+.slot .ic:empty{display:none}
+#s1 .ic{width:34px;height:34px}
+.slot.util .ic{width:22px;height:22px}
+.slot.util .ic svg{fill:#e2d2e5}
+.slot.lbBtn .ic svg{fill:#ffd04d}
+.slot b{font-size:10px;line-height:1.05}
+.slot.util b{font-size:9px}
+.slot.cooling .ic{opacity:.45;filter:grayscale(.6)}
+.skinned .slot{border:4px solid transparent;border-image:var(--fr-brass) 16 / 14px / 0 stretch;image-rendering:pixelated;border-radius:6px;background:radial-gradient(circle at 50% 32%,rgba(78,44,86,.96),rgba(22,10,26,.96));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c,#6b4a73) 55%,transparent),0 3px 10px rgba(0,0,0,.55)}
+.skinned .slot.util{border-image-source:var(--fr-dim)}
+.skinned .slot.lbBtn.ready{border-image-source:var(--fr-gold)}
+.skinned .slot:hover{background:radial-gradient(circle at 50% 32%,rgba(98,58,106,.96),rgba(30,14,34,.96))}
+.skinned .pm{border:4px solid transparent;border-image:var(--fr-party) 16 / 12px / 0 stretch;image-rendering:pixelated;border-radius:4px;background:linear-gradient(90deg,color-mix(in srgb,var(--c) 22%,rgba(24,12,28,.86)),rgba(24,12,28,.86) 60%);padding:4px 9px}
+.skinned .pm.me{outline:none;border-image-source:var(--fr-brass)}
+.skinned .hp{border:3px solid transparent;border-image:var(--fr-brass) 16 / 9px / 0 stretch;image-rendering:pixelated;border-radius:3px}
+.skinned .hud .lb{border:3px solid transparent;border-image:var(--fr-brass) 16 / 8px / 0 stretch;border-radius:2px}
+.skinned .selfBar .hpb{border:3px solid transparent;border-image:var(--fr-dim) 16 / 8px / 0 stretch;border-radius:2px}
+.skinned .bossName{background:var(--div) center bottom / 100% 10px no-repeat;padding-bottom:6px}
+/* FFXIV-style enemy cast bar: ability name over a thin glowing bar, seconds on the left */
+.cast{width:64%;height:12px;margin:26px auto 0;background:rgba(20,8,12,.88);overflow:visible;border-radius:2px;box-shadow:0 2px 8px rgba(0,0,0,.6)}
+.skinned .cast{border:3px solid transparent;border-image:var(--fr-cast) 16 / 8px / 0 stretch;image-rendering:pixelated}
+.cast i{background:linear-gradient(90deg,#8a2a0a,#ff7a1a 70%,#ffd88a);box-shadow:0 0 12px rgba(255,138,26,.8)}
+.cast span{position:absolute;right:0;bottom:100%;margin-bottom:3px;font-size:16px;line-height:18px;color:#fff3e0;text-shadow:0 0 8px #ff6a00,0 1px 2px #000,0 0 2px #000;white-space:nowrap}
+.cast em{position:absolute;left:0;bottom:100%;margin-bottom:3px;font-style:normal;font-size:13px;font-weight:800;line-height:18px;color:#ffd9a0;text-shadow:0 1px 2px #000}
+.cast.blue span{text-shadow:0 0 8px #2a8aff,0 1px 2px #000}
+.cast.blue i{box-shadow:0 0 12px rgba(77,195,255,.8)}
+@media (pointer:coarse){
+  .skinned .slot{border:2px solid var(--c,var(--line));border-image:none;border-radius:50%}
+  .slot .ic{width:26px;height:26px}#s1 .ic{width:40px;height:40px}
+  .slot.util b,.slot b{font-size:9px}
+}
+@media (max-height:500px) and (min-width:600px){ .cast{margin-top:20px}.cast span{font-size:12px} }

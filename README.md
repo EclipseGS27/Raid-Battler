@@ -37,10 +37,14 @@ Playwright checks live in `tools/tests/` (they expect `python3 -m http.server 87
 | `src/sim/fight.js` | The Bell Warden: seeded timeline, mechanic rules, damage, Caller call text, bot positioning |
 | `src/game/game.js` | One fight: fixed 60 Hz simulation, local player, bots, AI Caller, adds, revives, networking, end |
 | `src/game/boss.js` | Procedural bell-golem model and its animations |
-| `src/game/telegraphs.js` | Floor warnings: early and detailed for the Caller, late flash for the team |
+| `src/game/telegraphs.js` | FFXIV-style omen shader (rim glow, cast fill, pre-hit flash) and head markers for stack, spread and tankbuster |
 | `src/game/actors.js` | KayKit heroes and skeleton adds (animation, name tags, crown) |
 | `src/game/world.js` | Renderer, camera, lights, arena, props, adaptive quality |
 | `src/game/fx.js` | Shockwaves, dust, projectiles, damage numbers, labels |
+| `src/game/vfx.js` | Textured effects: GPU particles, weapon and fist trails, decals, beams, flashes, debris, homing projectiles |
+| `src/game/bossfx.js` | The Warden's marker cues, wind-ups and impacts for every mechanic, intro and death |
+| `src/game/skillfx.js` | Per-skill choreography (clip, hit frame, trail, arcs, projectiles, sound) for every class and Limit Break |
+| `src/ui/skin.js` | HUD skin: tinted frames and skill icons |
 | `src/net/net.js` | Room presence wrapper (15 Hz), clock offset |
 | `src/audio/audio.js` | Procedural 120 BPM music, SFX, AI Caller voice |
 | `src/ui/*` | Input (keyboard, touch stick, gamepad) and all screens |
@@ -55,11 +59,15 @@ all clients agree without a server. The Caller's calls (and tower assignments) t
 Persona playtest reports (FFXIV raider, casual party group, game-feel critic, second pass) are in `qa/`.
 
 ## Assets
-All third-party assets are CC0 (public domain). See `assets-src/audio/CREDITS.md` for the music and sound list.
+Third-party assets are CC0 (public domain) except the skill icons (CC BY 3.0, credited below). See `assets-src/audio/CREDITS.md` for the full list.
 - Characters, skeletons, dungeon walls and props: KayKit (Kay Lousberg), from the KayKit-Game-Assets GitHub repos.
 - Music: five orchestral tracks from OpenGameArt (CC0), via the zuujis-cc0 GitHub mirrors.
 - Sound: Kenney packs, OpenGameArt CC0 packs, VSCO 2 CE orchestra samples.
+- Effect textures: Kenney Particle Pack (CC0), shipped as grayscale masks in `public/tex/vfx.js` (rebuilt with `node tools/pack-assets.mjs`).
+- HUD frames: Kenney Fantasy UI Borders (CC0), tinted brass at load.
+- Skill icons: game-icons.net by Lorc, Delapouite and Carl Olsen (CC BY 3.0), list in `assets-src/icons/SOURCES.txt`.
 
 ## Credits
 Characters, skeletons and dungeon props: KayKit by Kay Lousberg, CC0 (`public/models/LICENSE-KayKit.txt`).
-Orchestra samples: VSCO 2 Community Edition (CC0). Sound effects and announcer: Kenney (CC0). Boss, arena, effects and the score: original, made in code for this project.
+Orchestra samples: VSCO 2 Community Edition (CC0). Sound effects and announcer: Kenney (CC0) and OpenGameArt CC0 packs. Effect textures and HUD frames: Kenney (CC0). Skill icons: game-icons.net by Lorc, Delapouite and Carl Olsen (CC BY 3.0). Boss, arena, animation choreography and the score: original, made in code for this project.
+Telegraph and marker cue design is inspired by FFXIV's visual and sound language; no FFXIV assets are used.
