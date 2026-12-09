@@ -21,6 +21,7 @@ export function loadVfx() {
     // procedural extras: soft dot fallback and floor cracks
     TEX.dot ||= softDot();
     TEX.cracks = crackTexture(1); TEX.cracks2 = crackTexture(2);
+    TEX.gradUp = gradTexture('up'); TEX.bar = gradTexture('bar');
     window.__vfxLoaded = Object.keys(TEX).length;
   })();
   return texReady;
@@ -29,6 +30,15 @@ function softDot() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
   const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, '#fff'); gr.addColorStop(1, '#000');
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+}
+// gradients: 'up' bright at the bottom fading upward (light walls), 'bar' bright along the middle (blades)
+function gradTexture(kind) {
+  const c = document.createElement('canvas'); c.width = 8; c.height = 128; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 128);
+  if (kind === 'up') { gr.addColorStop(0, '#000'); gr.addColorStop(0.7, '#555'); gr.addColorStop(1, '#fff'); }
+  else { gr.addColorStop(0, '#000'); gr.addColorStop(0.45, '#fff'); gr.addColorStop(0.55, '#fff'); gr.addColorStop(1, '#000'); }
+  g.fillStyle = gr; g.fillRect(0, 0, 8, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; return t;
 }
 // jagged radial cracks, white on black (used as a mask)
 function crackTexture(seed) {

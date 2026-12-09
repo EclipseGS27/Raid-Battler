@@ -6,9 +6,12 @@
 // 4-slot kit (a global-cooldown weaponskill plus cooldowns), a Second Wind, and a class
 // Limit Break that spends the shared party gauge.
 import * as THREE from 'three';
-import { ARENA_R, BOSS_R, CLASSES, GCD, MOVE_SPEED, ROLL_DIST, ROLL_TIME, ROLL_CD, ENRAGE_AT, DMG, DIFFS, SECOND_WIND, LB_RATE, LB_DPS, ANIM } from '../config.js';
+import { ARENA_R, BOSS_R, CLASSES, GCD, MOVE_SPEED, ROLL_DIST, ROLL_TIME, ROLL_CD, ENRAGE_AT, DMG, DIFFS, SECOND_WIND, LB_RATE, LB_DPS } from '../config.js';
 import { buildSchedule, resolveMech, addPosition, bossMaxHp, solveSpot, steer, assignTowers, withOwners, TEAM_LEAD, MECH_NAMES, mechName, towerExclude } from '../sim/fight.js';
-import { Boss } from './boss.js';
+import { Boss, IMPACT } from './boss.js';
+import { Vfx, FX } from './vfx.js';
+import { BossFx } from './bossfx.js';
+import { SkillFx } from './skillfx.js';
 import { Telegraphs } from './telegraphs.js';
 import { Fx } from './fx.js';
 import { Hero, Add } from './actors.js';
@@ -48,6 +51,8 @@ export class Game {
     this.boss = new Boss(this.scene, world);
     this.tele = new Telegraphs(this.scene);
     this.fx = new Fx(this.scene, world);
+    this.vfx = new Vfx(this.scene, world);
+    this.boss.attachVfx(this.vfx);
 
     this.st = this.members.map((m, i) => {
       const a = Math.PI / 2 + (i - (this.n - 1) / 2) * 0.5;
@@ -56,12 +61,13 @@ export class Game {
         x: Math.cos(a) * 7, z: Math.sin(a) * 7 + 1, rot: Math.PI, hp: def.hp, maxHp: def.hp, down: false, dm: 0, ad: {}, moving: false, vx: 0, vz: 0,
         rollT: 0, rollCd: 0, rollDir: { x: 0, z: 0 }, gcdAt: 0, cd: {}, swAt: 0, combo: 0, comboT: -9,
         wardUntil: -1, wardFor: [], coverUntil: -1, rampUntil: -1, rallyUntil: -1, rallyFor: [], furyUntil: -1, barrageUntil: -1,
-        rv: null, ak: 0, akSeen: 0, hits: 0, deaths: 0, healed: 0, taken: 0, absorbUsed: new Set(), lastHitBy: '', vuln: -1,
+        rv: null, ak: 0, akSeen: 0, hits: 0, deaths: 0, healed: 0, taken: 0, absorbUsed: new Set(), lastHitBy: '', vuln: -99,
         lb: 0, lu: 0, ev: [], evN: 0, stepAcc: 0, atkTimer: Math.random(), lbFullSince: -1,
       };
     });
     this.heroes = this.members.map((m, i) => { const h = new Hero(this.scene, m); h.pos.set(this.st[i].x, 0, this.st[i].z); h.rot = h.targetRot = Math.PI; return h; });
     if (this.heroes[this.me]) this.heroes[this.me].setMe(true);
+    this.heroes.forEach((h, i) => { const c = this.members[i].cls; if (c === 'guard' || c === 'striker') h.attachTrail(this.vfx, c === 'guard' ? 0x9fd0ff : 0xff9fd0); });
 
     this.resolved = new Set();
     this.animated = new Set();
@@ -74,6 +80,8 @@ export class Game {
     this.wallUntil = -1;          // Guard Limit Break, party-wide
     this.freeze = 0;
     this.mechFails = 0;
+    this.bossFx = new BossFx(this);
+    this.skillFx = new SkillFx(this);
     this.ui.fightStart(this);
   }
 
@@ -130,8 +138,10 @@ export class Game {
   _countdown() {
     for (const n of [3, 2, 1, 0]) {
       const key = 'cd' + n;
-      if (!this.announced.has(key) && this.t >= -n - 0.02 && this.t < -n + 0.5) { this.announced.add(key); audio.sfxAt('count', { n }); if (n === 0) { this.ui.flashWord('PULL!'); audio.sfxAt('roar', { rate: 0.9 }); this.boss.play('summon', this.t, { dur: 1.6 }); } }
+      if (!this.announced.has(key) && this.t >= -n - 0.02 && this.t < -n + 0.5) { this.announced.add(key); audio.sfxAt('count', { n }); if (n === 0) this.ui.flashWord('PULL!'); }
     }
+    // the Warden drops from the sky onto the arena during the countdown (skipped when joining late)
+    if (!this.announced.has('intro') && this.t >= -4.3) { this.announced.add('intro'); if (this.t < -3.4) { this.boss.snapTo('intro'); this.boss.play('intro', this.t); } }
     if (!this.announced.has('line-pull') && this.t >= -3.6) { this.announced.add('line-pull'); this.ui.bossLine(BOSS_LINES.pull); }
   }
 
@@ -186,7 +196,7 @@ export class Game {
     return null;
   }
   _dmgMul(i) { const s = this.st[i]; return (s.furyUntil > this.t ? 1.3 : 1); }
-  _hit(i, pot, { big = false, quiet = false, anim = null } = {}) {
+  _hit(i, pot, { big = false, quiet = false, key = null } = {}) {
     const s = this.st[i], def = this.def(i), tg = this._target(i);
     if (!tg) return false;
     const crit = Math.random() < 0.12;
@@ -195,7 +205,7 @@ export class Game {
     if (tg.add) s.ad[tg.add.id] = (s.ad[tg.add.id] || 0) + dmg * 1.6;
     else s.dm += dmg;
     s.lb += dmg * LB_RATE.perDamage;
-    s.ak++; s.an = anim;
+    s.ak++; s.an = key;
     if (i === this.me && !quiet) {
       const p = tg.add ? tg.add.p : { x: s.x * 0.42, z: s.z * 0.42 };
       this.fx.number(p.x, tg.add ? 2.4 : 3.6, p.z, `${Math.round(dmg)}${crit ? '!' : ''}`, crit ? '#ffd04d' : '#ffffff', crit || big ? 1.1 : 0.75);
@@ -211,62 +221,57 @@ export class Game {
     const s = this.st[i], m = this.members[i], def = this.def(i), sk = def.skills[k];
     if (!sk || s.down || this.t < 0 || this.over) return false;
     if (sk.gcd ? this.gcdLeft(i) > 0 : this.cdLeft(i, sk.id) > 0) return false;
-    const h = this.heroes[i];
-    let ok = true;
+    let ok = true, tgt = -1;
     switch (sk.id) {
       case 'combo': {
         if (this.t - s.comboT > 6) s.combo = 0;
-        ok = this._hit(i, sk.combo[s.combo], { big: s.combo === 2, anim: ANIM[m.cls].combo[s.combo] });
+        ok = this._hit(i, sk.combo[s.combo], { big: s.combo === 2, key: 'combo' + s.combo });
         if (ok) { s.combo = (s.combo + 1) % 3; s.comboT = this.t; }
         break;
       }
-      case 'bolt': case 'shot': ok = this._hit(i, sk.pot, { anim: ANIM[m.cls][sk.id] }); break;
-      case 'rend': case 'snipe': ok = this._hit(i, sk.pot, { big: true, anim: ANIM[m.cls][sk.id] }); if (ok && i === this.me) audio.sfxAt('impact'); break;
+      case 'bolt': case 'shot': ok = this._hit(i, sk.pot, { key: sk.id }); break;
+      case 'rend': case 'snipe': ok = this._hit(i, sk.pot, { big: true, key: sk.id }); break;
       case 'mend': {
         let best = -1, bf = 0.999;
         for (let j = 0; j < this.n; j++) { const o = this.st[j]; if (o.down || dist(o.x, o.z, s.x, s.z) > 14) continue; const f = o.hp / o.maxHp; if (f < bf) { bf = f; best = j; } }
         if (best < 0) { ok = false; if (i === this.me) this.ui.toast('Everyone in range is at full health', 'warn'); break; }
         this._heal(i, best, sk.heal);
-        h.play(ANIM.medic.mend, { once: true, lock: 0.6 });
+        tgt = best;
         break;
       }
       case 'ward':
         s.wardUntil = this.t + 7;
         s.wardFor = this.members.map((_, j) => j).filter((j) => dist(this.st[j].x, this.st[j].z, s.x, s.z) < 6 && this.alive(j));
-        h.play('Spellcasting', { once: true, lock: 0.6 }); audio.sfxAt('ward'); this.fx.shockwave(s.x, s.z, 0.5, 6, 0.6, 0x7dffc4);
         break;
       case 'raise': {
         let best = -1, bd = 12;
         for (let j = 0; j < this.n; j++) { const o = this.st[j]; if (!o.down || j === i) continue; const d = dist(o.x, o.z, s.x, s.z); if (d < bd) { bd = d; best = j; } }
         if (best < 0) { ok = false; if (i === this.me) this.ui.toast('Nobody to raise within 12 m', 'warn'); break; }
         if (this.owns(best)) this._raise(best, 0.5); else this._ev(i, { k: 'raise', tgt: best });
-        audio.sfxAt('raise');
-        h.play(ANIM.medic.raise, { once: true, lock: 0.9 }); this.fx.pillar(this.st[best].x, this.st[best].z, 0xfff4d6);
+        tgt = best;
         break;
       }
-      case 'cover': s.coverUntil = this.t + 4; h.play('Block', { once: true, lock: 0.6 }); audio.sfxAt('cover'); this.fx.shockwave(s.x, s.z, 0.5, 3.6, 0.5, 0x4da3ff); break;
-      case 'rampart': s.rampUntil = this.t + 8; h.play(ANIM.guard.rampart, { once: true, lock: 0.6 }); audio.sfxAt('cover'); break;
+      case 'cover': s.coverUntil = this.t + 4; break;
+      case 'rampart': s.rampUntil = this.t + 8; break;
       case 'rally':
         s.rallyUntil = this.t + 10;
         s.rallyFor = this.members.map((_, j) => j).filter((j) => dist(this.st[j].x, this.st[j].z, s.x, s.z) < 8 && this.alive(j));
-        h.play('Cheer', { once: true, lock: 0.6 }); audio.sfxAt('ward'); this.fx.shockwave(s.x, s.z, 0.5, 8, 0.7, 0x4da3ff);
         break;
       case 'dash': {
         const dx = Math.sin(s.rot), dz = Math.cos(s.rot);
-        s.rollT = 0.28; s.rollDir = { x: dx * 2.2, z: dz * 2.2 }; h.play('Dodge_Forward', { once: true, lock: 0.3 }); audio.sfxAt('roll');
+        s.rollT = 0.28; s.rollDir = { x: dx * 2.2, z: dz * 2.2 };
         break;
       }
-      case 'fury': s.furyUntil = this.t + 12; h.play('Cheer', { once: true, lock: 0.5 }); audio.sfxAt('lbready'); this.fx.shockwave(s.x, s.z, 0.3, 2, 0.5, 0xff6fb5); break;
-      case 'barrage': s.barrageUntil = this.t + 10; h.play(ANIM.ranger.barrage, { once: true, lock: 0.6 }); audio.sfxAt('lbready'); this.fx.shockwave(s.x, s.z, 0.3, 2, 0.5, 0x5ee0ff); break;
+      case 'fury': s.furyUntil = this.t + 12; break;
+      case 'barrage': s.barrageUntil = this.t + 10; break;
       case 'volley': {
         let any = false;
         for (const [id, a] of this.adds) {
           if (a.dead || a.arrived) continue;
           const p = addPosition(a.add, a.spawnT, this.t);
-          if (dist(p.x, p.z, s.x, s.z) < 10) { s.ad[id] = (s.ad[id] || 0) + 45; any = true; this.fx.projectile(V3(s.x, s.z, 1.2), V3(p.x, p.z, 1), 0x5ee0ff); }
+          if (dist(p.x, p.z, s.x, s.z) < 10) { s.ad[id] = (s.ad[id] || 0) + 45; any = true; }
         }
-        this._hit(i, 1.2, { quiet: !any, anim: ANIM.ranger.volley });
-        audio.sfxAt('swing');
+        if (!this._hit(i, 1.2, { quiet: !any, key: 'volley' }) && any) { s.ak++; s.an = 'volley'; }
         break;
       }
       default: break;
@@ -274,7 +279,8 @@ export class Game {
     if (!ok) { if (i === this.me && sk.gcd) this.ui.flashSlot(k, 'oor'); return false; }
     if (sk.gcd) s.gcdAt = this.t + GCD; else s.cd[sk.id] = this.t + sk.cd;
     if (i === this.me) this.ui.flashSlot(k, 'used');
-    if (sk.id !== 'combo' && sk.id !== 'bolt' && sk.id !== 'shot') this._ev(i, { k: 'fx', s: sk.id });
+    // weaponskills show through the attack counter; cooldowns are sent as events
+    if (!['combo', 'bolt', 'shot', 'rend', 'snipe', 'volley'].includes(sk.id)) { this._ev(i, { k: 'fx', s: sk.id, tgt }); this.skillFx.skill(i, sk.id, tgt); }
     return true;
   }
 
@@ -283,7 +289,6 @@ export class Game {
     if (this.owns(j)) { const before = o.hp; o.hp = Math.min(o.maxHp, o.hp + amount); this.st[i].healed += o.hp - before; }
     else { this._ev(i, { k: 'heal', tgt: j, amt: amount }); this.st[i].healed += amount; }
     this.fx.number(o.x, 2.6, o.z, `+${amount}`, '#7dffc4', 0.9);
-    this.fx.spark(o.x, 1, o.z, 0x7dffc4, 6);
     if (i === this.me || j === this.me) audio.sfxAt('heal');
   }
 
@@ -292,6 +297,7 @@ export class Game {
     if (s.down || this.t < 0 || s.swAt > this.t) return false;
     s.swAt = this.t + SECOND_WIND.cd;
     this.heroes[i].play('Use_Item', { once: true, lock: 0.6 });
+    this.skillFx.skill(i, 'wind');
     const amt = Math.round(s.maxHp * SECOND_WIND.heal);
     s.hp = Math.min(s.maxHp, s.hp + amt);
     if (i === this.me) { audio.sfxAt('heal'); this.fx.number(s.x, 2.6, s.z, `+${amt}`, '#7dffc4', 0.9); }
@@ -309,21 +315,19 @@ export class Game {
   }
   _lbEffect(i, cls, at) {
     const def = CLASSES[cls];
-    this.heroes[i]?.play(ANIM[cls].lb, { once: true, lock: 1.2 });
     this.ui.flashWord(def.lb.name.toUpperCase(), 'gold');
     this.ui.toast(`${this.members[i].name}: ${def.lb.name}!`, 'good');
-    audio.sfxAt('lb'); this.world.addTrauma(0.6); this.world.fovPunch(0.05); this.freeze = Math.max(this.freeze, 0.12);
-    if (cls === 'guard') { this.wallUntil = at + 8; this.fx.shockwave(0, 0, 1, ARENA_R + 1, 1, 0x4da3ff); }
+    // the gameplay effect applies now; the show (leap, beam, dome) lands a beat later
+    if (cls === 'guard') this.wallUntil = at + 8;
     else if (cls === 'medic') {
-      this.fx.shockwave(0, 0, 1, ARENA_R + 1, 1, 0x7dffc4);
       for (let j = 0; j < this.n; j++) if (this.owns(j)) { if (this.st[j].down) this._raise(j, 1); else this.st[j].hp = this.st[j].maxHp; }
-    } else {
-      this.boss.play('stagger', this.t, { dur: 1.4 }); this.boss.squash = 1;
-      this.fx.shockwave(0, 0, 1, ARENA_R, 0.8, 0xffd04d); this.fx.shards(16);
-      this.ui.bossLine(BOSS_LINES.lb);
-      if (this.owns(i)) { this.st[i].dm += this.maxBossHp * LB_DPS; }
-      this.fx.number(0, 5.5, 0, `${Math.round(this.maxBossHp * LB_DPS)}`, '#ffd04d', 2.4);
-    }
+    } else if (this.owns(i)) this.st[i].dm += this.maxBossHp * LB_DPS;
+    this.skillFx.lb(i, cls, () => {
+      if (cls === 'striker' || cls === 'ranger') {
+        this.ui.bossLine(BOSS_LINES.lb);
+        this.fx.number(0, 5.5, 0, `${Math.round(this.maxBossHp * LB_DPS)}`, '#ffd04d', 2.4);
+      }
+    });
   }
 
   // ---------- bots ----------
@@ -423,7 +427,7 @@ export class Game {
     if (tg.add) s.ad[tg.add.id] = (s.ad[tg.add.id] || 0) + d * 1.6; else s.dm += d;
     s.lb += d * LB_RATE.perDamage;
     s.atkTimer -= dt;
-    if (s.atkTimer <= 0 && !s.moving && this.gcdLeft(i) <= 0.2) { s.atkTimer = 2.4; s.ak++; }
+    if (s.atkTimer <= 0 && !s.moving && this.gcdLeft(i) <= 0.2) { s.atkTimer = 2.4; s.ak++; s.an = 'auto'; }
   }
 
   _regen(i, dt) {
@@ -443,18 +447,21 @@ export class Game {
       const lead = this.castLead(g);
       // freeze tower picks when the cast starts, so bots commit to one
       if (t >= g.t - lead && !this.towerOwners.has(g.idx) && g.mechs.some((m) => m.kind === 'towers')) this.towerOwners.set(g.idx, assignTowers(g.mechs.find((m) => m.kind === 'towers'), this.st, this.st.map((s) => !s.down), towerExclude(g, this.members)));
+      // the marker / omen appears: FFXIV-style cue sound
+      if (!this.animated.has(g.idx + 'm') && t >= g.t - lead && t < g.t) { this.animated.add(g.idx + 'm'); this.bossFx.cast(this.described(g)); }
       if (!this.animated.has(g.idx + 'c') && t >= g.t - 2 && t < g.t) {
         this.animated.add(g.idx + 'c');
         const leadM = g.mechs.find((m) => ['cleave', 'buster', 'inout'].includes(m.kind)) ?? g.mechs[0];
-        if (!g.mechs.some((m) => m.kind === 'enrage' || m.kind === 'adds')) this.boss.play('charge', t, { dur: 1.45, kind: leadM.kind, dir: leadM.dir, out: leadM.out, target: leadM.target != null ? this.st[leadM.target] : null });
+        if (g.mechs.some((m) => m.kind === 'adds')) this.boss.play('summon', g.t - 2);
+        else if (!g.mechs.some((m) => m.kind === 'enrage')) this.boss.play('charge', t, { kind: leadM.kind, dir: leadM.dir, out: leadM.out, target: leadM.target != null ? this.st[leadM.target] : null });
       }
-      if (!this.animated.has(g.idx + 's') && t >= g.t - 0.66 && t < g.t + 0.2) { this.animated.add(g.idx + 's'); this._bossStrikeAnim(g); }
+      if (!this.animated.has(g.idx + 's') && t >= g.t - IMPACT && t < g.t) { this.animated.add(g.idx + 's'); this._bossStrikeAnim(g); }
       if (t >= g.t - 2) this.boss.charge = Math.max(this.boss.charge, clamp(1 - (g.t - t) / 2, 0, 1));
       if (t >= g.t - lead && t < g.t + 0.3 && g.mechs.some((m) => m.rev)) this.boss.blue = Math.min(1, this.boss.blue + 0.08);
       for (const m of g.mechs) {
         if (this.resolved.has(m.id) || t < m.t) continue;
         this.resolved.add(m.id);
-        this._resolve(m, g);
+        this._resolve(m);
       }
       if (g.phase === 2 && t >= g.t && this.phase < 2) this._phase2();
     }
@@ -475,32 +482,25 @@ export class Game {
     this.world.tint(0xff6a3a, 1.2);
   }
 
+  // strikes start IMPACT before the resolve so the blow lands exactly on the hit
   _bossStrikeAnim(g) {
     const kinds = g.mechs.map((m) => m.kind);
-    const t = this.t;
-    if (kinds.includes('cleave')) this.boss.play('cleave', t, { dur: 1.1, dir: g.mechs.find((m) => m.kind === 'cleave').dir });
-    else if (kinds.includes('inout')) this.boss.play(g.mechs.find((m) => m.kind === 'inout').out ? 'slam' : 'toll', t, { dur: 1.2 });
-    else if (kinds.includes('buster')) { const b = g.mechs.find((m) => m.kind === 'buster'); this.boss.play('punch', t, { dur: 1.1, target: this.st[b.target] }); }
-    else if (kinds.includes('adds')) this.boss.play('summon', t - 2, { dur: 2.4 });
-    else if (kinds.includes('shatter')) this.boss.play('stagger', t, { dur: 1.6 });
-    else this.boss.play('cast', t, { dur: 1.1 });
+    const t0 = g.t - IMPACT;
+    if (kinds.includes('cleave')) this.boss.play('cleave', t0, { dir: g.mechs.find((m) => m.kind === 'cleave').dir });
+    else if (kinds.includes('inout')) this.boss.play(g.mechs.find((m) => m.kind === 'inout').out ? 'slam' : 'toll', t0);
+    else if (kinds.includes('buster')) { const b = g.mechs.find((m) => m.kind === 'buster'); this.boss.play('punch', t0, { target: this.st[b.target] }); }
+    else if (kinds.includes('adds')) return;
+    else if (kinds.includes('shatter')) this.boss.play('toll', t0);
+    else if (kinds.includes('enrage')) this.boss.play('slam', t0);
+    else this.boss.play('cast', t0);
+    this.bossFx.strikeStart(g);
   }
 
-  _resolve(m, g) {
-    const t = this.t, me = this.st[this.me];
-    const near = (x, z, r) => dist(me.x, me.z, x, z) < r;
-    switch (m.kind) {
-      case 'cleave': audio.sfxAt('sweep'); audio.sfxAt('toll'); this.world.addTrauma(0.25); { const d = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] }[m.dir]; for (let k = 0; k < 5; k++) this.fx.dust(d[0] * (3 + k * 1.6), d[1] * (3 + k * 1.6), 3); } break;
-      case 'inout': audio.sfxAt(m.out ? 'boom' : 'toll', { big: !m.out }); this.world.addTrauma(0.3); this.fx.shockwave(0, 0, m.out ? 1 : ARENA_R, m.out ? 5.8 : 4.3, 0.55, 0xff3b2f); if (m.out) this.fx.dust(0, 0, 20, 0xb7a9c2, 1.6); break;
-      case 'spread': audio.sfxAt('toll'); audio.sfxAt('impact'); for (let i = 0; i < this.n; i++) if (this.alive(i)) this.fx.shockwave(this.st[i].x, this.st[i].z, 0.4, 3, 0.4, 0xff3b2f); break;
-      case 'stack': audio.sfxAt('toll'); audio.sfxAt('impact'); { const p = this.st[m.target]; this.fx.shockwave(p.x, p.z, 3.2, 0.3, 0.45, 0xffd04d); this.fx.flashDisc(p.x, p.z, 2.8, 0xffd04d); } break;
-      case 'towers': audio.sfxAt('toll'); for (const w of m.towers) { this.fx.flashDisc(w.x, w.z, 1.7, 0xfff4d6); this.fx.shockwave(w.x, w.z, 0.3, 2.2, 0.4, 0xfff4d6); } break;
-      case 'buster': audio.sfxAt('boom'); { const p = this.st[m.target]; this.fx.flashDisc(p.x, p.z, 3, 0xff3b2f); this.fx.dust(p.x, p.z, 14); if (near(p.x, p.z, 4)) this.world.addTrauma(0.4, p.x - me.x, p.z - me.z); } break;
-      case 'adds': audio.sfxAt('spawn'); for (const a of m.adds) { this.adds.set(a.id, { add: a, spawnT: m.t, ent: new Add(this.scene, a), dead: false, arrived: false }); this.fx.dust(a.x, a.z, 10, 0x8f7aa8); } this.ui.flashWord('SKELETONS!', 'purple'); break;
-      case 'shatter': audio.sfxAt('shatter'); this.fx.shockwave(0, 0, 1, ARENA_R + 1, 0.9, 0xff7a2a); this.fx.dust(0, 1, 30, 0xc18a2c, 1.4); this.fx.shards(30); break;
-      case 'enrage': audio.sfxAt('toll', { big: true }); this.world.addTrauma(1); this.fx.shockwave(0, 0, 1, ARENA_R + 2, 1.2, 0xff2a00); break;
-      default: break;
-    }
+  _resolve(m) {
+    const t = this.t;
+    this.bossFx.resolve(m);
+    if (m.kind === 'adds') { for (const a of m.adds) this.adds.set(a.id, { add: a, spawnT: m.t, ent: new Add(this.scene, a), dead: false, arrived: false }); this.ui.flashWord('SKELETONS!', 'purple'); }
+    if (m.kind === 'shatter') this.boss.play('stagger', t);
     if (m.kind === 'adds') return;
     const ctx = { members: this.members, pos: this.st, alive: this.st.map((s) => !s.down), coverUntil: this.st.map((s) => s.coverUntil), t };
     const { dmg, why } = resolveMech(m, ctx);
@@ -577,9 +577,10 @@ export class Game {
     if (tgt < 0 || Math.hypot(this.st[tgt].x, this.st[tgt].z) > BOSS_R + 4) return;
     this.swatTarget = tgt;
     const p = this.st[tgt];
-    this.fx.slash(V3(p.x, p.z, 0), 0xff3b2f);
+    if (!this.boss.action) this.boss.play('swat', this.t, { target: p });
+    FX.hit(this.vfx, V3(p.x, p.z, 1.1), 0xff7a3a, 1.2);
     if (this.owns(tgt)) this._damage(tgt, 12 * this.diff.dmg, 'the Warden\'s swat', null);
-    if (tgt === this.me) audio.sfxAt('impact');
+    audio.sfxAt('impact', { vol: tgt === this.me ? 1 : 0.35 });
   }
 
   _addsUpdate() {
@@ -638,7 +639,7 @@ export class Game {
     audio.stopMusic(0.3);
     if (kind === 'victory') {
       this.boss.kill(); audio.sfxAt('victory'); this.heroes.forEach((h, i) => { if (!this.st[i].down) h.cheer(); });
-      this.world.addTrauma(0.8); this.freeze = 0.3; this.fx.dust(0, 0, 40, 0xc18a2c, 1.8); this.fx.shards(40);
+      this.world.addTrauma(0.5);
       this.ui.bossLine(BOSS_LINES.victory); this.ui.flashWord('BELL SILENCED', 'gold');
     } else { audio.sfxAt('wipe'); this.ui.bossLine(BOSS_LINES.wipe); this.world.tint(0x6a5a8a, 2); }
     setTimeout(() => this.ui.fightOver(this), kind === 'victory' ? 3800 : 3000);
@@ -702,16 +703,9 @@ export class Game {
       if (ev.k === 'heal' && this.owns(ev.tgt) && !this.st[ev.tgt]?.down) { const o = this.st[ev.tgt]; o.hp = Math.min(o.maxHp, o.hp + (+ev.amt || 0)); this.fx.number(o.x, 2.6, o.z, `+${ev.amt}`, '#7dffc4', 0.9); }
       else if (ev.k === 'raise' && this.owns(ev.tgt)) this._raise(ev.tgt, 0.5);
       else if (ev.k === 'lb' && CLASSES[ev.cls]) this._lbEffect(i, ev.cls, +ev.t || this.t);
-      else if (ev.k === 'fx') this._skillFx(i, ev.s);
+      else if (ev.k === 'fx') this.skillFx.skill(i, ev.s, typeof ev.tgt === 'number' ? ev.tgt : -1);
     }
   }
-  _skillFx(i, id) {
-    const s = this.st[i];
-    const col = { ward: 0x7dffc4, cover: 0x4da3ff, rally: 0x4da3ff, rampart: 0x4da3ff, fury: 0xff6fb5, barrage: 0x5ee0ff, raise: 0xfff4d6 }[id];
-    if (col) this.fx.shockwave(s.x, s.z, 0.4, id === 'rally' ? 8 : id === 'ward' ? 6 : 3, 0.5, col);
-    const an = ANIM[this.members[i].cls]?.[id]; if (an) this.heroes[i].play(an, { once: true, lock: 0.6 });
-  }
-
   // ---------- visuals ----------
   _visuals(rawDt) {
     const t = this.t;
@@ -725,14 +719,12 @@ export class Game {
         s.akSeen = s.ak;
         const def = this.def(i);
         const add = this._nearestAdd(s, def.range + 0.6);
-        const tp = add ? V3(add.p.x, add.p.z, 1) : V3(s.x * 0.45, s.z * 0.45, 2.2);
-        h.attack(tp, s.an);
-        const col = new THREE.Color(def.color).getHex();
-        if (def.range > 5) this.fx.projectile(V3(s.x, s.z, 1.2), tp, col);
-        else this.fx.slash(tp, col);
-        if (!add) { this.boss.hurt = Math.max(this.boss.hurt, 0.3); if (i === this.me) this.boss.squash = Math.max(this.boss.squash, 0.5); }
-        else { this.adds.get(add.id)?.ent.flash?.(); if (i === this.me && Math.random() < 0.4) audio.sfxAt('skhurt'); }
-        if (i === this.me) audio.sfxAt('swing', { vol: 0.6 });
+        const r = Math.hypot(s.x, s.z) || 1;
+        const tp = add ? V3(add.p.x, add.p.z, 1) : V3((s.x / r) * BOSS_R * 0.9, (s.z / r) * BOSS_R * 0.9, 2 + Math.random() * 0.6);
+        this.skillFx.attack(i, s.an, tp, () => {
+          if (!add) { this.boss.hurt = Math.max(this.boss.hurt, 0.3); if (i === this.me) this.boss.squash = Math.max(this.boss.squash, 0.5); }
+          else { this.adds.get(add.id)?.ent.flash?.(); if (i === this.me && Math.random() < 0.4) audio.sfxAt('skhurt'); }
+        });
       }
       h.bubble.visible = this.st.some((w) => w.wardUntil >= t && w.wardFor.includes(i) && !s.absorbUsed.has(`${this.st.indexOf(w)}:${w.wardUntil}`));
       h.setAura(s.rampUntil > t || this.wallUntil > t ? 0x4da3ff : s.furyUntil > t ? 0xff6fb5 : s.barrageUntil > t ? 0x5ee0ff : null);
@@ -746,6 +738,8 @@ export class Game {
       members: this.members, pos: (i) => this.st[i], alive: this.st.map((s) => !s.down), me: this.me, towerOwners: this.towerOwners, showMine: this.diffId === 'story',
     });
     this.fx.update(dt);
+    this.skillFx.update(dt);
+    this.vfx.update(dt);
     this.world.update(rawDt, performance.now() / 1000, this.st[this.me]);
   }
 
@@ -762,7 +756,9 @@ export class Game {
     this.tele.clear();
     this.heroes.forEach((h) => h.dispose());
     for (const [, a] of this.adds) a.ent.dispose();
-    this.scene.remove(this.boss.root);
+    this.boss.dispose();
+    this.skillFx.dispose();
+    this.vfx.dispose();
     this.fx.clear?.();
   }
 }

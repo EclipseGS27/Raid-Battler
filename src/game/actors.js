@@ -61,8 +61,42 @@ export class Hero {
     this.speed = 0;
     this.group.position.copy(this.pos);
     scene.add(this.group);
+    this.hopT = 0; this.hopDur = 0; this.hopH = 0;
+    this._findWeapon(CLASSES[member.cls].keep[0]);
     this.play('Idle');
   }
+
+  // the held weapon: its grip and tip in the model, for sword trails and projectile origins
+  _findWeapon(name) {
+    let w = null;
+    this.model.traverse((o) => { if (!w && o.name === name) w = o; });
+    this.weapon = w;
+    this.tipL = new THREE.Vector3(); this.baseL = new THREE.Vector3();
+    if (!w) return;
+    const box = new THREE.Box3();
+    w.traverse((o) => { if (o.isMesh) { o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox); } });
+    const size = box.getSize(new THREE.Vector3());
+    const ax = size.x >= size.y && size.x >= size.z ? 'x' : size.y >= size.z ? 'y' : 'z';
+    // the tip is the end of the long axis farthest from the grip (the node origin)
+    const far = Math.abs(box.max[ax]) > Math.abs(box.min[ax]) ? box.max[ax] : box.min[ax];
+    const c = box.getCenter(new THREE.Vector3());
+    this.tipL.copy(c); this.tipL[ax] = far;
+    this.baseL.copy(c); this.baseL[ax] = far * 0.25;
+  }
+  weaponTip(out = new THREE.Vector3()) {
+    if (!this.weapon) return out.set(this.pos.x, 1.3, this.pos.z);
+    this.weapon.updateWorldMatrix(true, false);
+    return this.weapon.localToWorld(out.copy(this.tipL));
+  }
+  weaponBase(out = new THREE.Vector3()) {
+    if (!this.weapon) return out.set(this.pos.x, 1, this.pos.z);
+    return this.weapon.localToWorld(out.copy(this.baseL));
+  }
+  attachTrail(vfx, color) { this.trail = vfx.trail({ color, len: 14, life: 0.2 }); this.vfx = vfx; }
+  swing(dur = 0.35) { this.trail?.start(dur); }
+  // a procedural jump on top of the clip (leap attacks)
+  hop(height, dur) { this.hopH = height; this.hopDur = dur; this.hopT = 0; }
+  face(x, z, dur = 0.7) { this.faceRot = this.targetRot = Math.atan2(x - this.pos.x, z - this.pos.z); this.faceT = dur; }
 
   setCaller(on) { this.crown.visible = on; }
   setMe(on) {
@@ -94,7 +128,7 @@ export class Hero {
     return this.mats;
   }
 
-  play(name, { fade = 0.18, once = false, lock = 0 } = {}) {
+  play(name, { fade = 0.18, once = false, lock = 0, speed = 1 } = {}) {
     if (!this.mixer) return;
     const clip = this.clips[name];
     if (!clip) return;
@@ -105,6 +139,7 @@ export class Hero {
     a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
     a.clampWhenFinished = once;
     a.enabled = true;
+    a.timeScale = speed;
     a.fadeIn(fade).play();
     const prev = this.current && this.actions[this.current];
     if (prev && prev !== a) prev.fadeOut(fade);
@@ -115,7 +150,7 @@ export class Hero {
   attack(targetPos, anim = null) {
     if (this.down || (this.lockAnim > 0.25 && !anim)) return;
     const def = CLASSES[this.cls];
-    this.targetRot = Math.atan2(targetPos.x - this.pos.x, targetPos.z - this.pos.z);
+    this.face(targetPos.x, targetPos.z);
     this.play(anim && this.clips[anim] ? anim : def.attack, { once: true, lock: 0.5, fade: 0.06 });
   }
 
@@ -138,6 +173,7 @@ export class Hero {
       this.speed = d / Math.max(dt, 1e-3);
     }
     this.group.position.copy(this.pos);
+    if (this.faceT > 0) { this.faceT -= dt; if (!this.down) this.targetRot = this.faceRot; }
     let dr = ((this.targetRot - this.rot + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
     this.rot += dr * (1 - Math.exp(-14 * dt));
     this.model.rotation.y = this.rot;
@@ -145,6 +181,15 @@ export class Hero {
     const isMoving = moving ?? (this.speed > 0.6);
     if (!this.down && this.lockAnim <= 0) this.play(isMoving ? 'Running_A' : (this.cls === 'striker' ? '2H_Melee_Idle' : 'Idle'));
     this.mixer?.update(dt);
+    if (this.hopDur > 0) {
+      this.hopT += dt; const k = Math.min(1, this.hopT / this.hopDur);
+      this.model.position.y = Math.sin(k * Math.PI) ** 0.8 * this.hopH;
+      if (k >= 1) { this.hopDur = 0; this.model.position.y = 0; }
+    }
+    if (this.trail && (this.trail.on || this.trail.samples.length)) {
+      this.group.updateMatrixWorld(true);
+      this.trail.push(this.weaponBase(this._tb ||= new THREE.Vector3()), this.weaponTip(this._tt ||= new THREE.Vector3()));
+    }
     if (this.flash > 0 || this.flashOn) {
       const mats = this._collectMats();
       for (const m of mats) { m.emissive.setRGB(1, 0.35, 0.3); m.emissiveIntensity = this.flash * 0.9; }
@@ -159,6 +204,7 @@ export class Hero {
   dispose() {
     this.scene.remove(this.group);
     this.tag.userData.dispose?.();
+    if (this.trail) this.vfx.dropTrail(this.trail);
   }
 }
 

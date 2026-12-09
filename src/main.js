@@ -1,6 +1,7 @@
 // Boot, menus, solo setup, online lobby and the frame loop.
 import { World } from './game/world.js';
 import { loadAssets } from './game/assets.js';
+import { loadVfx } from './game/vfx.js';
 import { Boss } from './game/boss.js';
 import { Game } from './game/game.js';
 import { Input } from './ui/input.js';
@@ -40,7 +41,7 @@ ui.renderNow = () => world?.render();
 
 // ---------- boot ----------
 (async function boot() {
-  await loadAssets((k) => ui.bootProgress(k));
+  await Promise.all([loadAssets((k) => ui.bootProgress(k)), loadVfx().catch((e) => console.warn('vfx textures failed', String(e)))]);
   if (!world) {
     document.querySelector('#boot .tag').textContent = 'Call It! needs 3D graphics (WebGL), which this browser or device has turned off. Try a recent Chrome, Edge, Safari or Firefox.';
     document.querySelector('#boot .bar').style.display = 'none';
