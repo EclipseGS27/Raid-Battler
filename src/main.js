@@ -11,7 +11,7 @@ import { audio } from './audio/audio.js';
 import { net } from './net/net.js';
 import { CLASSES, CLASS_IDS, BOT_NAMES, MAX_PARTY, DIFFS } from './config.js';
 import { randomSeed } from './util/rng.js';
-import { esc } from './util/math.js';
+import { esc, fmtTime } from './util/math.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -52,7 +52,7 @@ ui.renderNow = () => world?.render();
   }
   world.dress();
   menuBoss = new Boss(world.scene, world);
-  ui.show('title');
+  ui.show('title'); dailyNote();
   audio.setMuted(prefs.muted);
   $('bMute').textContent = prefs.muted ? 'Sound off' : 'Sound on';
   net.on(updateOnlineNote);
@@ -94,9 +94,37 @@ $('bHowClose').onclick = () => $('howModal').classList.remove('show');
 $('bMute').onclick = () => { prefs.muted = !prefs.muted; store.set('muted', prefs.muted); audio.setMuted(prefs.muted); $('bMute').textContent = prefs.muted ? 'Sound off' : 'Sound on'; };
 
 // ---------- solo setup ----------
+// ---------- the Daily Toll: one seed per day for everyone, a pull history to share ----------
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const dailySeed = () => `daily-${today()}`;
+const dailyLog = () => store.get('daily.' + today(), []);
+function dailyNote() {
+  const log = dailyLog(), won = log.findIndex((r) => r.win);
+  $('dailyNote').textContent = !log.length ? 'Today\'s fight, the same for everyone. Share how many pulls it took.'
+    : won >= 0 ? `Cleared today on pull ${won + 1}. Go again for a faster time.` : `${log.length} pull${log.length > 1 ? 's' : ''} today · best: Warden at ${Math.min(...log.map((r) => r.pct)).toFixed(1)}%`;
+}
+const square = (r) => (r.win ? '🟩' : r.pct < 25 ? '🟨' : r.pct < 50 ? '🟧' : r.pct < 75 ? '🟥' : '⬛');
+function resultText(g) {
+  const win = g.over === 'victory', pct = (g.bossHp() / g.maxBossHp) * 100;
+  const cls = CLASSES[g.members[g.me].cls].name;
+  if (g.s.mode === 'daily') {
+    const log = dailyLog(), won = log.findIndex((r) => r.win);
+    return `One More Pull · Daily Toll ${today()}\n🔔 ${won >= 0 ? `Silenced the Bell on pull ${won + 1} (${fmtTime(log[won].t)})` : `Warden at ${Math.min(...log.map((r) => r.pct)).toFixed(1)}% after ${log.length} pull${log.length > 1 ? 's' : ''}`} as ${cls}\n${log.slice(0, 20).map(square).join('')}`;
+  }
+  return `One More Pull · ${g.diff.name} · pull ${g.s.pull ?? 1}\n🔔 ${win ? `Silenced the Bell in ${fmtTime(g.t)}` : `Warden at ${pct.toFixed(1)}%`} as ${cls}${g.coreOpen ? ' · survived the Twelfth Toll' : ''}`;
+}
+$('bDaily').onclick = () => openSetup('daily');
+$('bCopy').onclick = async () => {
+  if (!game) return;
+  const text = resultText(game);
+  try { if (navigator.share && matchMedia('(pointer:coarse)').matches) { await navigator.share({ text }); return; } } catch (e) { /* cancelled */ }
+  try { await navigator.clipboard.writeText(text); ui.toast('Result copied. Paste it in your group chat!', 'good'); } catch (e) { prompt('Copy your result:', text); }
+};
+
 function openSetup(m) {
   mode = m;
-  $('setupNote').textContent = 'Pick your class. Bots fill the other three roles.';
+  $('setupNote').textContent = m === 'daily' ? `Daily Toll · ${today()} · Normal. Same attacks, sides and targets for everyone today. Pick your class.` : 'Pick your class. Bots fill the other three roles.';
+  $('diffPick').parentElement.style.display = m === 'daily' ? 'none' : '';
   $('nameIn').value = prefs.name;
   ui.classPicker($('classPick'), prefs.cls, (c) => { prefs.cls = c; store.set('cls', c); });
   ui.diffPicker($('diffPick'), prefs.diff, (d) => { prefs.diff = d; store.set('diff', d); pullNote(); });
@@ -110,7 +138,7 @@ function pullNote() {
 $('bSetupBack').onclick = () => ui.show('title');
 $('bSetupGo').onclick = () => {
   prefs.name = ($('nameIn').value.trim() || 'You').slice(0, 14); store.set('name', prefs.name);
-  startSolo(mode, randomSeed());
+  startSolo(mode, mode === 'daily' ? dailySeed() : randomSeed());
 };
 
 function soloMembers(myCls) {
@@ -125,9 +153,12 @@ function startSolo(m, seed, opts = {}) {
   mode = m;
   const members = lastSolo && opts.keepParty ? lastSolo.members : soloMembers(prefs.cls);
   lastSolo = { members, seed };
-  const diff = params.get('diff') && DIFFS[params.get('diff')] ? params.get('diff') : prefs.diff;
-  const pull = store.get('pulls.' + diff, 0) + 1; store.set('pulls.' + diff, pull);
-  launch({ mode: m, seed, diff, pull, best: store.get('best.' + diff, null), members, startAt: Date.now() + 4500, myIndex: 0, ownsBots: true, online: false, timeScale: +(params.get('speed') || 1), autoplay: !!params.get('autoplay') });
+  const daily = m === 'daily';
+  const diff = daily ? 'normal' : params.get('diff') && DIFFS[params.get('diff')] ? params.get('diff') : prefs.diff;
+  let pull, best;
+  if (daily) { const log = dailyLog(); pull = log.length + 1; best = log.length ? Math.min(...log.map((r) => r.pct)) : null; }
+  else { pull = store.get('pulls.' + diff, 0) + 1; store.set('pulls.' + diff, pull); best = store.get('best.' + diff, null); }
+  launch({ mode: m, seed, diff, pull, best, members, startAt: Date.now() + 4500, myIndex: 0, ownsBots: true, online: false, timeScale: +(params.get('speed') || 1), autoplay: !!params.get('autoplay') });
 }
 
 function launch(setup) {
@@ -165,7 +196,8 @@ addEventListener('keydown', (e) => {
 const origOver = ui.fightOver.bind(ui);
 ui.fightOver = (g) => {
   const d = g.diffId, pct = (g.bossHp() / g.maxBossHp) * 100;
-  if (!g.s.online) {
+  if (g.s.mode === 'daily') { const log = dailyLog(); log.push({ win: g.over === 'victory', pct: +pct.toFixed(1), t: Math.round(g.t) }); store.set('daily.' + today(), log); }
+  else if (!g.s.online) {
     if (g.over === 'victory') store.set('clears.' + d, store.get('clears.' + d, 0) + 1);
     const b = store.get('best.' + d, null); if (b == null || pct < b) store.set('best.' + d, pct);
   }
@@ -173,11 +205,11 @@ ui.fightOver = (g) => {
 };
 $('bShare').onclick = () => ui.shareCard();
 $('bReplay').onclick = () => ui.playReplay();
-$('bRetry').onclick = () => { if (!game) return; startSolo(game.s.mode, randomSeed(), { keepParty: true }); };
+$('bRetry').onclick = () => { if (!game) return; startSolo(game.s.mode, game.s.mode === 'daily' ? dailySeed() : randomSeed(), { keepParty: true }); };
 $('bSwap').onclick = () => {
   if (!game) return;
   if (game.s.online) { endGame(); ui.show('lobby'); net.set({ go: null, lob: lobbyState() }, true); renderLobby(); return; }
-  endGame(); openSetup('solo');
+  const m = game.s.mode; endGame(); openSetup(m === 'daily' ? 'daily' : 'solo');
 };
 $('bMenu').onclick = async () => { endGame(); if (net.online) await net.leave(); toMenu(); };
 
@@ -185,7 +217,7 @@ function endGame() { if (game) { game.dispose(); game = null; } }
 function toMenu() {
   endGame();
   menuBoss = new Boss(world.scene, world);
-  ui.show('title');
+  ui.show('title'); dailyNote();
   if (!prefs.muted) audio.startMusic('menu');
 }
 

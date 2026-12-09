@@ -424,3 +424,5 @@ body.inFight.meDown #view{filter:saturate(.35) brightness(.85)}
 #bOnline:disabled{opacity:.42;filter:grayscale(.8);cursor:not-allowed}
 .hud .lb{height:16px}
 .hud .lb span{font-size:11px;line-height:12px;letter-spacing:.22em;text-shadow:0 1px 2px #000}
+#bDaily{background:linear-gradient(100deg,#ffb04d,#ffd04d 60%,#fff0b0);color:#2a1408}
+#bOnline{background:#3fd08a}

@@ -276,9 +276,10 @@ export class UI {
     $('resTitle').textContent = win ? 'Bell silenced!' : 'Wipe';
     const pull = g.s.pull ?? 1;
     const lastDown = g.st.map((s, i) => ({ s, i })).filter((x) => x.s.lastHitBy).map((x) => `${g.members[x.i].name}: ${x.s.lastHitBy}`);
+    const mode = g.s.mode === 'daily' ? 'Daily Toll' : g.diff.name;
     $('resSub').textContent = win
-      ? `${g.diff.name} · pull ${pull} · cleared in ${fmtTime(g.t)} · ${deaths} fall${deaths === 1 ? '' : 's'}`
-      : `${g.diff.name} · pull ${pull} · the Warden had ${pct.toFixed(1)}% left at ${fmtTime(g.t)}${g.s.best != null ? ` · best ${g.s.best.toFixed(1)}%` : ''}`;
+      ? `${mode} · pull ${pull} · cleared in ${fmtTime(g.t)} · ${deaths} fall${deaths === 1 ? '' : 's'}`
+      : `${mode} · pull ${pull} · the Warden had ${pct.toFixed(1)}% left at ${fmtTime(g.t)}${g.s.best != null ? ` · best ${g.s.best.toFixed(1)}%` : ''}`;
     // awards: funny, specific, earned
     const aw = [];
     const by = (f) => g.st.map((s, i) => ({ i, v: f(s, i) })).sort((a, b) => b.v - a.v)[0];
