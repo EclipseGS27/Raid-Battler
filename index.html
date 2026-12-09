@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Call It!</title>
-<meta name="claude:search" content="Call It! is a 3D co-op raid boss game in the browser. One player, the Caller, sees the boss's attacks seconds early and must shout the calls; everyone else survives on those callouts. Play solo with bot teammates or an AI Caller, or with friends in a shared room. Low-poly bell tower arena with a giant bronze bell golem boss.">
+<title>One More Pull</title>
+<meta name="claude:search" content="One More Pull is a 3D co-op raid boss game in the browser, in the style of FFXIV and WoW raids. Pick a Guard, Medic, Striker or Ranger, read the telegraphs, use your kit, and take down the Bell Warden solo with bots or with friends online.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/src/style.css">
@@ -15,19 +15,18 @@
 <div id="vignette"></div>
 
 <section id="boot" class="screen show">
-  <div class="logo">Call It!</div>
+  <div class="logo">One More Pull</div>
   <p class="tag">Loading the belfry</p>
   <div class="bar"><i id="bootBar"></i></div>
 </section>
 
 <section id="title" class="screen">
   <div class="titleCard">
-    <div class="logo">Call It!</div>
-    <p class="tag">One player sees the future. Everyone else listens.</p>
+    <div class="logo">One More Pull</div>
+    <p class="tag">A co-op raid boss. Learn the dance, wipe, go again.</p>
     <div class="menu">
-      <button class="big" id="bSoloCall"><b>Practice as Caller</b><span>You see every attack early and build the calls. Your bots do exactly what you say.</span></button>
-      <button class="big" id="bSoloTeam"><b>Practice as Team</b><span>An AI Caller talks you through it. Trust the voice, hit on the beat.</span></button>
-      <button class="big" id="bOnline"><b>Play with friends</b><span id="onlineNote">Checking online play…</span></button>
+      <button class="big" id="bSolo"><b>Solo raid</b><span>You and three bot teammates against the Bell Warden.</span></button>
+      <button class="big" id="bOnline"><b>Raid with friends</b><span id="onlineNote">Checking online play…</span></button>
     </div>
     <div class="row">
       <button class="ghost" id="bHow">How to play</button>
@@ -38,14 +37,12 @@
 
 <section id="setup" class="screen">
   <div class="panel wide">
-    <h2 id="setupTitle">Practice as Caller</h2>
+    <h2 id="setupTitle">Solo raid</h2>
     <p class="muted" id="setupNote"></p>
     <label class="field"><span>Your name</span><input id="nameIn" maxlength="14" autocomplete="off" placeholder="Your name"></label>
     <div class="classes" id="classPick"></div>
     <div class="field"><span>Difficulty</span><div class="seg" id="diffPick"></div><small class="muted" id="diffNote"></small></div>
-    <label class="field"><span>Caller warning</span>
-      <select id="leadIn"><option value="2">2 seconds (hard)</option><option value="3" selected>3 seconds</option><option value="4">4 seconds (learning)</option></select>
-    </label>
+    
     <p class="muted tiny" id="pullNote"></p>
     <div class="row"><button class="ghost" id="bSetupBack">Back</button><button id="bSetupGo">Enter the belfry</button></div>
   </div>
@@ -54,7 +51,7 @@
 <section id="joinS" class="screen">
   <div class="panel">
     <h2>Play with friends</h2>
-    <p class="muted">Everyone opens this page and types the same room code. Get on a voice call (Discord or similar): voice is the whole game.</p>
+    <p class="muted">Everyone opens this page and types the same room code. Up to 4 players; bots fill empty slots.</p>
     <label class="field"><span>Room code</span><span class="row tight"><input id="codeIn" maxlength="16" autocomplete="off" placeholder="BELL"><button class="ghost small" id="bNewCode" type="button">New code</button></span></label>
     <label class="field"><span>Your name</span><input id="nameIn2" maxlength="14" autocomplete="off"></label>
     <p class="err" id="joinErr"></p>
@@ -68,17 +65,14 @@
     <ul class="players" id="lobbyList"></ul>
     <div class="classes" id="classPick2"></div>
     <div class="row wrap">
-      <label class="toggle"><input type="checkbox" id="wantCall"><span>I want to be the Caller</span></label>
-      <label class="toggle"><input type="checkbox" id="readyIn"><span>Ready</span></label>
+            <label class="toggle"><input type="checkbox" id="readyIn"><span>Ready</span></label>
     </div>
     <div id="hostBox" class="hostBox">
       <p class="muted">You are the host.</p>
       <div class="row wrap">
         <label class="toggle"><input type="checkbox" id="fillBots" checked><span>Fill empty slots with bots</span></label>
-        <label class="field inline"><span>Caller warning</span><select id="leadIn2"><option value="2">2 s</option><option value="3" selected>3 s</option><option value="4">4 s</option></select></label>
-        <label class="field inline"><span>Difficulty</span><select id="diffIn2"><option value="story">Story</option><option value="normal" selected>Normal</option><option value="savage">Savage</option></select></label>
-        <label class="toggle"><input type="checkbox" id="textCalls" checked><span>Show calls as text (off = voice only)</span></label>
-      </div>
+                <label class="field inline"><span>Difficulty</span><select id="diffIn2"><option value="story">Story</option><option value="normal" selected>Normal</option><option value="savage">Savage</option></select></label>
+              </div>
       <button id="bStart">Start the fight</button>
     </div>
     <p class="muted" id="lobbyNote"></p>
@@ -93,39 +87,23 @@
     <div class="cast" id="cast"><i id="castFill"></i><span id="castText"></span></div>
   </div>
   <div class="party" id="party"></div>
-  <div class="callBanner" id="callBanner"><small id="callWho"></small><b id="callText"></b><div class="icons" id="callIcons"></div></div>
   <div class="bossLine" id="bossLine"></div>
   <div class="flashWord" id="flashWord"></div>
   <div class="phaseCard" id="phaseCard"><b></b><span></span></div>
-  <div class="ringCall" id="ringCall"><small>RING IT ON</small><b id="ringCount">4</b><span>strike on the downbeat together</span></div>
-  <div class="callerPanel" id="callerPanel">
-    <h3>Up next <small>only you see this</small></h3>
-    <div id="upNext"></div>
-  </div>
-  <div class="callDeck" id="callDeck">
-    <div class="deckRow"><span class="lbl">Go</span>
-      <button data-o="gA" class="wm a">A<small>N</small></button><button data-o="gB" class="wm b">B<small>E</small></button><button data-o="gC" class="wm c">C<small>S</small></button><button data-o="gD" class="wm d">D<small>W</small></button>
-    </div>
-    <div class="deckRow"><button data-o="in">In<small>Z</small></button><button data-o="out">Out<small>X</small></button><button data-o="sp">Spread<small>C</small></button><button data-o="tw">Towers<small>V</small></button></div>
-    <div class="deckRow" id="deckStack"><span class="lbl">All on</span></div>
-    <div class="deckRow" id="deckRun"><span class="lbl">Run out</span></div>
-    <div class="deckRow"><button data-o="lb" class="lbBtn" id="deckLb">Ring it!<small>G</small></button><button class="callBtn" id="bCall"><b>CALL IT</b><span id="draftText">pick orders</span></button></div>
-  </div>
   <div class="countdown" id="countdown"></div>
-  <div class="downNote" id="downNote">You are down. A teammate can revive you (hold E next to you). Ringing the bell or Phase 2 brings everyone back.</div>
+  <div class="downNote" id="downNote">You are down. A Medic can Raise you, anyone can revive you (hold E next to you), or a Medic Limit Break brings everyone back.</div>
   <div class="toasts" id="toasts"></div>
-  <div class="rhythm" id="rhythm">
-    <div class="beats"><i></i><i></i><i></i><i></i></div>
-    <div class="grade" id="grade"></div>
-    <div class="combo" id="combo"></div>
-    <div class="lb" id="lb"><i id="lbFill"></i><span>LIMIT</span></div>
-  </div>
-  <div class="actions">
-    <button class="act strike" id="aStrike"><b>Strike</b><span>Space · click</span><i></i></button>
-    <button class="act" id="aRoll"><b>Roll</b><span>Shift</span><i></i></button>
-    <button class="act" id="aAbility"><b id="abilityName">Ability</b><span>Q</span><i></i></button>
-    <button class="act" id="aRevive"><b>Revive</b><span>E hold</span></button>
-    <button class="act caller" id="aCall"><b>Call</b><span>F</span></button>
+  <div class="selfBar" id="selfBar"><div class="hpb"><i id="selfHp"></i><span id="selfHpT"></span></div><div class="buffs" id="selfBuffs"></div></div>
+  <div class="lb" id="lb"><i id="lbFill"></i><span>LIMIT BREAK</span></div>
+  <div class="hotbar" id="hotbar">
+    <button class="slot" id="s1"><b></b><span class="key">1</span><i></i></button>
+    <button class="slot" id="s2"><b></b><span class="key">2</span><i></i></button>
+    <button class="slot" id="s3"><b></b><span class="key">3</span><i></i></button>
+    <button class="slot" id="s4"><b></b><span class="key">4</span><i></i></button>
+    <button class="slot util" id="sWind"><b>Second Wind</b><span class="key">F</span><i></i></button>
+    <button class="slot util" id="sRoll"><b>Roll</b><span class="key">Shift</span><i></i></button>
+    <button class="slot util" id="sRevive"><b>Revive</b><span class="key">E</span></button>
+    <button class="slot lbBtn" id="sLb"><b id="lbName">Limit</b><span class="key">R</span></button>
   </div>
 </section>
 
@@ -146,7 +124,7 @@
     </div>
     <div class="row wrap">
       <button id="bRetry">Pull again</button>
-      <button class="ghost" id="bSwap">Swap role</button>
+      <button class="ghost" id="bSwap">Change class</button>
       <button class="ghost" id="bMenu">Main menu</button>
     </div>
   </div>
@@ -156,14 +134,13 @@
   <div class="panel wide">
     <h2>How to play</h2>
     <ol class="how">
-      <li><b>One Caller.</b> The Caller (gold crown) sees every attack seconds early. Everyone else sees only a late flash, so they move on the Caller's words.</li>
-      <li><b>Build the call.</b> The Caller picks orders on the call deck (or keys) and hits <kbd>F</kbd>. Bots do what you call, even when it's wrong (on Normal some notice your mistake at the last second; on Savage none do). Say it out loud too: voice is faster than reading.</li>
-      <li><b>Waymarks.</b> A (north), B (east), C (south), D (west) are painted on the floor. "Go C" means the south side.</li>
-      <li><b>The attacks.</b> Sweep: half the arena, go to the other half · Slam: get out · Edge ring: get in · Spread: 3 m apart · All on: share the hit with the marked player · Towers: one each · Hammer: target runs out, the Guard covers.</li>
-      <li><b>Strike on the beat.</b> Press <kbd>Space</kbd> or click (tap the right side on phones) on the beat of the music. Perfect hits deal more, build a combo and fill the Limit gauge.</li>
-      <li><b>Ring it!</b> When the Limit gauge is full the Caller calls "Ring it!". Everyone who strikes on that downbeat rings the bell for a huge hit, and fallen players get back up.</li>
-      <li><b>Savage only.</b> A <span style="color:#4dc3ff;font-weight:800">blue</span> sweep hits the OTHER half. The Warden's eyes turn blue to warn everyone.</li>
-      <li><b>Controls.</b> Move <kbd>WASD</kbd> / drag · Strike <kbd>Space</kbd> / click · Roll <kbd>Shift</kbd> · Ability <kbd>Q</kbd> · Revive <kbd>E</kbd> hold · Caller: <kbd>1</kbd>-<kbd>4</kbd> go A-D, <kbd>Z</kbd> in, <kbd>X</kbd> out, <kbd>C</kbd> spread, <kbd>V</kbd> towers, <kbd>G</kbd> ring, click names, <kbd>F</kbd> send.</li>
+      <li><b>Read the cast bar.</b> The Warden names every attack before it lands, and the floor shows where it hits. Get out of the red.</li>
+      <li><b>The attacks.</b> Toll Sweep hits half the arena: go to the other half · Bronze Slam: get away from the bell · Edge Peal: hug the bell · Scattering Peal: stand 3 m apart · Gathering Chime: everyone on the marked player · Belfry Pillars: one player per tower · Hammer Strike: the target runs out, the Guard Covers.</li>
+      <li><b>Your kit.</b> Slot 1 is your main attack on a 1.5 s global cooldown (melee classes combo 3 hits). Slots 2-4 are cooldowns. Second Wind heals you once a minute.</li>
+      <li><b>Roles.</b> Guard holds the Warden's swats and mitigates. Medic heals (Mend), shields (Ward) and raises. Striker and Ranger deal the damage and kill skeletons fast.</li>
+      <li><b>Limit Break.</b> The party gauge fills as you deal damage and survive attacks. At 100, anyone can fire their class's Limit Break: Guard shields the party, Medic revives everyone, Striker and Ranger hit hard.</li>
+      <li><b>Phase 2</b> doubles up: two attacks at once. Enrage at 4:00. On Savage, a <span style="color:#4dc3ff;font-weight:800">blue</span> sweep hits the OTHER half.</li>
+      <li><b>Controls.</b> Move <kbd>WASD</kbd> / drag · Skills <kbd>1</kbd>-<kbd>4</kbd> (<kbd>Space</kbd> or click = slot 1) · Limit Break <kbd>R</kbd> · Second Wind <kbd>F</kbd> · Roll <kbd>Shift</kbd> · Revive <kbd>E</kbd> hold.</li>
     </ol>
     <p class="muted tiny">Characters, skeletons and props: KayKit by Kay Lousberg (CC0). Orchestra samples: VSCO 2 Community Edition (CC0). Sound effects and voice: Kenney (CC0). Boss, arena and score: made for Call It!</p>
     <div class="row"><button id="bHowClose">Got it</button></div>

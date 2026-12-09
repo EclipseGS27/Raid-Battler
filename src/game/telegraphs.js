@@ -136,14 +136,13 @@ export class Telegraphs {
       case 'towers': {
         const items = m.towers.map((w) => {
           const t = new THREE.Group(); t.position.set(w.x, 0, w.z);
-          const mine = !caller && w.owner === ctx.me && ctx.towerOwners;
-          const c = (caller && w.owner >= 0) || mine ? color(w.owner) : new THREE.Color(TOWER);
+          const mine = ctx.showMine && w.owner === ctx.me && ctx.towerOwners;
+          const c = mine ? color(w.owner) : new THREE.Color(TOWER);
           const pillar = new THREE.Mesh(this.geo.pillar, mat(c, 0.22, true)); pillar.position.y = 1.1;
           const base = new THREE.Mesh(this.geo.disc, mat(c, 0.28)); base.scale.setScalar(1.7); base.position.y = 0.05;
           const ring = new THREE.Mesh(this.geo.ring, mat(c, 0.95, true)); ring.scale.setScalar(1.7); ring.position.y = 0.06;
           t.add(pillar, base, ring);
-          if (caller && w.owner >= 0) { const l = makeLabel(name(w.owner), { color: '#1e0f22', bg: '#' + c.getHexString(), scale: 0.85 }); l.position.set(0, 2.9, 0); t.add(l); }
-          else if (mine) { const l = makeLabel('YOUR TOWER', { color: '#1e0f22', bg: '#ffd04d', scale: 0.95 }); l.position.set(0, 2.9, 0); t.add(l); }
+          if (mine) { const l = makeLabel('YOUR TOWER', { color: '#1e0f22', bg: '#ffd04d', scale: 0.95 }); l.position.set(0, 2.9, 0); t.add(l); }
           G.add(t);
           return { pillar, base };
         });

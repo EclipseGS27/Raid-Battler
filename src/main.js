@@ -8,7 +8,6 @@ import { UI } from './ui/ui.js';
 import { audio } from './audio/audio.js';
 import { net } from './net/net.js';
 import { CLASSES, CLASS_IDS, BOT_NAMES, MAX_PARTY, DIFFS } from './config.js';
-import { correctOrders } from './sim/fight.js';
 import { randomSeed } from './util/rng.js';
 import { esc } from './util/math.js';
 
@@ -25,19 +24,18 @@ try { world = new World($('view')); } catch (e) { world = null; }
 const input = new Input($('view'));
 let game = null;
 let menuBoss = null;
-let mode = null; // solo-call | solo-team | online
+let mode = null; // solo | online
 const prefs = { name: store.get('name', ''), cls: store.get('cls', 'guard'), lead: store.get('lead', 3), muted: store.get('muted', false), diff: store.get('diff', store.get('pulls.normal', 0) || store.get('pulls.story', 0) ? 'normal' : 'story') };
 if (!DIFFS[prefs.diff]) prefs.diff = 'normal';
 let lastSolo = null;
 
 addEventListener('resize', () => world?.resize());
 if (params.get('lowfx')) world?.setQuality(0);
-input.bindButton($('aRoll'), 'roll');
-input.bindButton($('aAbility'), 'ability');
-input.bindButton($('aRevive'), 'interact');
-input.bindButton($('aCall'), 'call');
-input.bindButton($('bCall'), 'call');
-input.bindButton($('aStrike'), 'strike');
+['s1', 's2', 's3', 's4'].forEach((k) => input.bindButton($(k), k));
+input.bindButton($('sWind'), 'wind');
+input.bindButton($('sRoll'), 'roll');
+input.bindButton($('sRevive'), 'interact');
+input.bindButton($('sLb'), 'lb');
 ui.renderNow = () => world?.render();
 
 // ---------- boot ----------
@@ -62,7 +60,7 @@ ui.renderNow = () => world?.render();
 function updateOnlineNote() {
   const el = $('onlineNote'), b = $('bOnline');
   if (net.available === null) { el.textContent = 'Checking online play…'; b.disabled = false; }
-  else if (net.available) { el.textContent = 'Same room code, same fight. Bring a voice call.'; b.disabled = false; }
+  else if (net.available) { el.textContent = 'Up to 4 players in a room. Bots fill the empty slots.'; b.disabled = false; }
   else { el.textContent = 'Online play works when the page is open on claude.ai and shared with your friends.'; b.disabled = true; }
   if (ui.current === 'lobby') renderLobby();
 }
@@ -73,8 +71,7 @@ addEventListener('keydown', unlock, { once: false });
 document.addEventListener('click', (e) => { if (e.target.closest('button')) audio.sfxAt('click'); });
 
 // ---------- title ----------
-$('bSoloCall').onclick = () => openSetup('solo-call');
-$('bSoloTeam').onclick = () => openSetup('solo-team');
+$('bSolo').onclick = () => openSetup('solo');
 $('bOnline').onclick = () => { if (net.available === false) return; $('nameIn2').value = prefs.name; $('codeIn').value = store.get('code', ''); $('joinErr').textContent = net.available ? '' : 'Still connecting…'; ui.show('joinS'); };
 $('bHow').onclick = () => $('howModal').classList.add('show');
 $('bHowClose').onclick = () => $('howModal').classList.remove('show');
@@ -83,12 +80,8 @@ $('bMute').onclick = () => { prefs.muted = !prefs.muted; store.set('muted', pref
 // ---------- solo setup ----------
 function openSetup(m) {
   mode = m;
-  $('setupTitle').textContent = m === 'solo-call' ? 'Practice as Caller' : 'Practice as Team';
-  $('setupNote').textContent = m === 'solo-call'
-    ? 'You wear the crown. Attacks show up early on your screen. Build the call on the call deck (or keys 1-4, Z, X, C, V) and press F. Your three bots do exactly what you call, right or wrong.'
-    : 'An AI Caller with a voice calls every attack. You only see a late flash yourself, so move on the call. Strike on the beat (Space, click, or tap the right side) to fill the Limit gauge.';
+  $('setupNote').textContent = 'Pick your class. Bots fill the other three roles.';
   $('nameIn').value = prefs.name;
-  $('leadIn').value = String(prefs.lead);
   ui.classPicker($('classPick'), prefs.cls, (c) => { prefs.cls = c; store.set('cls', c); });
   ui.diffPicker($('diffPick'), prefs.diff, (d) => { prefs.diff = d; store.set('diff', d); pullNote(); });
   pullNote();
@@ -101,7 +94,6 @@ function pullNote() {
 $('bSetupBack').onclick = () => ui.show('title');
 $('bSetupGo').onclick = () => {
   prefs.name = ($('nameIn').value.trim() || 'You').slice(0, 14); store.set('name', prefs.name);
-  prefs.lead = +$('leadIn').value; store.set('lead', prefs.lead);
   startSolo(mode, randomSeed());
 };
 
@@ -116,11 +108,10 @@ function soloMembers(myCls) {
 function startSolo(m, seed, opts = {}) {
   mode = m;
   const members = lastSolo && opts.keepParty ? lastSolo.members : soloMembers(prefs.cls);
-  const callerIndex = m === 'solo-call' ? 0 : members.findIndex((x) => x.bot && x.cls === 'medic') >= 0 ? members.findIndex((x) => x.bot && x.cls === 'medic') : 1;
   lastSolo = { members, seed };
   const diff = params.get('diff') && DIFFS[params.get('diff')] ? params.get('diff') : prefs.diff;
   const pull = store.get('pulls.' + diff, 0) + 1; store.set('pulls.' + diff, pull);
-  launch({ mode: m, seed, diff, pull, best: store.get('best.' + diff, null), members, callerIndex, callerLead: prefs.lead, startAt: Date.now() + 4500, myIndex: 0, ownsBots: true, online: false, timeScale: +(params.get('speed') || 1), autoplay: !!params.get('autoplay'), textCalls: true });
+  launch({ mode: m, seed, diff, pull, best: store.get('best.' + diff, null), members, startAt: Date.now() + 4500, myIndex: 0, ownsBots: true, online: false, timeScale: +(params.get('speed') || 1), autoplay: !!params.get('autoplay') });
 }
 
 function launch(setup) {
@@ -164,7 +155,7 @@ $('bRetry').onclick = () => { if (!game) return; startSolo(game.s.mode, randomSe
 $('bSwap').onclick = () => {
   if (!game) return;
   if (game.s.online) { endGame(); ui.show('lobby'); net.set({ go: null, lob: lobbyState() }, true); renderLobby(); return; }
-  startSolo(game.s.mode === 'solo-call' ? 'solo-team' : 'solo-call', randomSeed(), { keepParty: true });
+  endGame(); openSetup('solo');
 };
 $('bMenu').onclick = async () => { endGame(); if (net.online) await net.leave(); toMenu(); };
 
@@ -189,7 +180,7 @@ $('bJoin').onclick = async () => {
     joinedAt = Date.now();
     $('lobbyCode').textContent = code;
     ui.classPicker($('classPick2'), lobbyCls, (c) => { lobbyCls = c; prefs.cls = c; store.set('cls', c); pushLobby(); });
-    $('readyIn').checked = false; $('wantCall').checked = false;
+    $('readyIn').checked = false;
     pushLobby();
     ui.show('lobby');
     renderLobby();
@@ -200,12 +191,11 @@ $('bJoin').onclick = async () => {
 $('bLeave').onclick = async () => { await net.leave(); toMenu(); };
 $('bNewCode').onclick = () => { const A = 'BCDFGHJKLMNPQRSTVWXZ'; let c = ''; for (let i = 0; i < 4; i++) c += A[Math.floor(Math.random() * A.length)]; $('codeIn').value = c; };
 $('bCopyCode').onclick = async () => { const c = $('lobbyCode').textContent; try { await navigator.clipboard.writeText(c); ui.toast('Room code copied: ' + c, 'good'); } catch (e) { ui.toast('Room code: ' + c); } };
-$('wantCall').onchange = pushLobby;
 $('readyIn').onchange = pushLobby;
 $('fillBots').onchange = renderLobby;
 
 let joinedAt = 0;
-function lobbyState() { return { n: prefs.name, c: lobbyCls, call: $('wantCall').checked ? 1 : 0, r: $('readyIn').checked ? 1 : 0, j: joinedAt }; }
+function lobbyState() { return { n: prefs.name, c: lobbyCls, r: $('readyIn').checked ? 1 : 0, j: joinedAt }; }
 function pushLobby() { net.set({ lob: lobbyState(), f: null }, true); renderLobby(); }
 
 function lobbyPeers() {
@@ -222,7 +212,7 @@ function renderLobby() {
   $('lobbyList').innerHTML = peers.map((p) => {
     const l = p.presence.lob || {};
     const cls = CLASSES[l.c] ? l.c : 'guard';
-    return `<li><span class="dot" style="background:${CLASSES[cls].color}"></span><span class="nm">${esc(String(l.n || 'Player').slice(0, 14))}${p.isMe && p.sameTab ? ' (you)' : ''}</span><span class="pill">${CLASSES[cls].name}</span>${l.call ? '<span class="pill gold">wants to call</span>' : ''}${l.r ? '<span class="pill ok">ready</span>' : ''}${p === lead ? '<span class="pill">host</span>' : ''}</li>`;
+    return `<li><span class="dot" style="background:${CLASSES[cls].color}"></span><span class="nm">${esc(String(l.n || 'Player').slice(0, 14))}${p.isMe && p.sameTab ? ' (you)' : ''}</span><span class="pill">${CLASSES[cls].name}</span>${l.r ? '<span class="pill ok">ready</span>' : ''}${p === lead ? '<span class="pill">host</span>' : ''}</li>`;
   }).join('') || '<li>Connecting…</li>';
   const slots = MAX_PARTY - peers.length;
   $('hostBox').classList.toggle('show', !!amLeader);
@@ -255,10 +245,7 @@ $('bStart').onclick = () => {
     }
   }
   if (members.length < 1) return;
-  let callerIndex = members.findIndex((m, i) => !m.bot && peers[i]?.presence.lob.call);
-  if (callerIndex < 0) callerIndex = members.findIndex((m) => m.bot);
-  if (callerIndex < 0) callerIndex = 0;
-  const go = { s: randomSeed(), at: Date.now() + 5500, m: members.map((m) => [m.id, m.name, m.cls, m.bot ? 1 : 0, m.owner || '']), c: callerIndex, l: +$('leadIn2').value, d: $('diffIn2').value, tc: $('textCalls').checked ? 1 : 0 };
+  const go = { s: randomSeed(), at: Date.now() + 5500, m: members.map((m) => [m.id, m.name, m.cls, m.bot ? 1 : 0, m.owner || '']), d: $('diffIn2').value };
   lastGoSeen = go.s;
   net.set({ go }, true);
   startOnline(go, me);
@@ -270,14 +257,14 @@ function startOnline(go, leadPeer) {
   const myIndex = members.findIndex((m) => m.id === myPeer);
   if (myIndex < 0) { ui.toast('A fight started without you. You will join the next one.', 'warn'); return; }
   const offset = leadPeer.isMe ? 0 : net.clockOffset(leadPeer.peer);
-  launch({ mode: 'online', seed: go.s, diff: DIFFS[go.d] ? go.d : 'normal', textCalls: go.tc !== 0, members, callerIndex: Math.max(0, Math.min(members.length - 1, go.c | 0)), callerLead: [2, 3, 4].includes(go.l) ? go.l : 3, startAt: go.at + offset, myIndex, ownsBots: members.some((m) => m.bot && m.owner === myPeer), online: true });
+  launch({ mode: 'online', seed: go.s, diff: DIFFS[go.d] ? go.d : 'normal', members, startAt: go.at + offset, myIndex, ownsBots: members.some((m) => m.bot && m.owner === myPeer), online: true, autoplay: !!params.get('autoplay') });
 }
 
 // ---------- auto start (testing) ----------
 function autoStart(kind) {
   prefs.name = prefs.name || 'George';
   if (params.get('cls')) prefs.cls = params.get('cls');
-  startSolo(kind === 'team' ? 'solo-team' : 'solo-call', params.get('seed') || 'test');
+  startSolo('solo', params.get('seed') || 'test');
 }
 
 // ---------- frame loop ----------
@@ -295,11 +282,6 @@ function frame(now) {
   adaptQuality(Math.min(dt, 0.5));
   if (game) {
     game.update(dt);
-    if (params.get('autocall') && game.isCaller && !game.over) {
-      const g = game.callable();
-      if (g && g.t - game.t < game.callerLead - 0.3) { game.draft = correctOrders(game.described(g)); game.sendCall(); }
-      if (game.lbGauge() >= 100 && !game.ringAt() && !game.groups.some((gg) => gg.t > game.t && gg.t - game.t < 4)) { game.draft = ['lb']; game.sendCall(); }
-    }
   } else {
     // menu: slow orbit around the idle boss
     const t = now / 1000;

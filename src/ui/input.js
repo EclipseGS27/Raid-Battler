@@ -67,19 +67,20 @@ export class Input {
         this._gp = this._gp || {};
         const btn = (i) => !!gp.buttons[i]?.pressed;
         const edge = (i, name) => { const v = btn(i); if (v && !this._gp[i]) tp.add(name); this._gp[i] = v; };
-        edge(0, 'strike'); edge(2, 'ability'); edge(3, 'call'); edge(5, 'roll'); edge(7, 'strike'); if (btn(1)) this.buttons.add('interact'); else if (!this.buttons.has('interact-touch')) this.buttons.delete('interact');
+        edge(0, 's1'); edge(2, 's2'); edge(3, 's3'); edge(1, 's4'); edge(5, 'roll'); edge(4, 'wind'); edge(6, 'lb'); edge(7, 's1');
       }
     }
     const s = {
       x, z,
       roll: p.has('shift') || p.has('l') || tp.has('roll'),
-      ability: p.has('q') || tp.has('ability'),
-      call: p.has('f') || p.has('enter') || tp.has('call'),
-      strike: p.has(' ') || p.has('j') || p.has('k') || tp.has('strike'),
-      orders: [['1', 'gA'], ['2', 'gB'], ['3', 'gC'], ['4', 'gD'], ['z', 'in'], ['x', 'out'], ['c', 'sp'], ['v', 'tw'], ['g', 'lb']].filter(([key]) => p.has(key)).map(([, o]) => o),
+
+      // slot 1 also fires while held (Space/1/click), like a real hotbar spam
+      slots: [p.has('1') || k.has(' ') || k.has('1') || tp.has('s1') || this.buttons.has('s1') || tp.has('strike'), p.has('2') || tp.has('s2'), p.has('3') || tp.has('s3'), p.has('4') || tp.has('s4')],
+      lb: p.has('r') || tp.has('lb'),
+      wind: p.has('f') || tp.has('wind'),
       interact: k.has('e') || this.buttons.has('interact'),
     };
-    if (!this.enabled) { s.roll = s.ability = s.call = s.strike = false; s.orders = []; s.interact = false; }
+    if (!this.enabled) { s.roll = s.lb = s.wind = false; s.slots = [false, false, false, false]; s.interact = false; }
     this.pressed.clear(); this.tapped.clear();
     return s;
   }

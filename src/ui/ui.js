@@ -1,29 +1,10 @@
-// DOM user interface: screens, HUD, call deck, results, replay, share card.
-import { CLASSES, CLASS_IDS, ARENA_R, BEAT, DIFFS } from '../config.js';
-import { MECH_NAMES, correctOrders, orderText } from '../sim/fight.js';
+// DOM user interface: screens, HUD (party, hotbar, cast bar), results, replay, share card.
+import { CLASSES, CLASS_IDS, ARENA_R, DIFFS, GCD, SECOND_WIND } from '../config.js';
+import { MECH_NAMES, mechName } from '../sim/fight.js';
 import { fmtTime, esc, DIR4 } from '../util/math.js';
 import { audio } from '../audio/audio.js';
 
 const $ = (id) => document.getElementById(id);
-const ICON = { gA: 'A', gB: 'B', gC: 'C', gD: 'D', in: 'IN', out: 'OUT', sp: 'SPREAD', tw: 'TOWERS', ad: 'SKELETONS', lb: 'RING' };
-const SIDE = { N: 'north', E: 'east', S: 'south', W: 'west' };
-
-// what the Caller is told about an attack: the facts, never the answer (Story adds the answer)
-function mechTell(m, members) {
-  const nm = (i) => members[i]?.name ?? `P${i + 1}`;
-  switch (m.kind) {
-    case 'cleave': return m.rev ? `<b class="blue">Blue sweep</b> lit on the ${SIDE[{ N: 'S', S: 'N', E: 'W', W: 'E' }[m.dir]]} half` : `<b>Sweep</b> hits the ${SIDE[m.dir]} half`;
-    case 'inout': return m.out ? '<b>Slam</b> under the bell' : '<b>Edge ring</b> around the outside';
-    case 'spread': return '<b>Circles</b> on everyone';
-    case 'stack': return `<b>Split hit</b> on ${esc(nm(m.target))}`;
-    case 'towers': return `<b>${m.towers.length} towers</b> need one player each`;
-    case 'buster': return `<b>Hammer</b> on ${esc(nm(m.target))}`;
-    case 'adds': return '<b>Skeletons</b> walk to the bell';
-    case 'shatter': return '<b>Cracked Bronze</b>: unavoidable, Phase 2';
-    case 'enrage': return '<b>Final Toll</b>';
-    default: return '';
-  }
-}
 
 export class UI {
   constructor() {
@@ -46,7 +27,7 @@ export class UI {
   classPicker(el, selected, onPick) {
     el.innerHTML = CLASS_IDS.map((id) => {
       const c = CLASSES[id];
-      return `<button class="cls" data-c="${id}" aria-pressed="${id === selected}"><span class="dot" style="background:${c.color}"></span><b>${c.name}</b><i>${c.hp} HP · ${c.range > 5 ? 'ranged' : 'melee'}</i><i><b style="font-size:13px">${c.ability}:</b> ${esc(c.abilityText)}</i></button>`;
+      return `<button class="cls" data-c="${id}" aria-pressed="${id === selected}"><span class="dot" style="background:${c.color}"></span><b>${c.name}</b><i class="role">${c.role} · ${c.hp} HP · ${c.range > 5 ? 'ranged' : 'melee'}</i><i>${esc(c.blurb)}</i><i class="kit">${c.skills.map((k) => esc(k.name)).join(' · ')}</i></button>`;
     }).join('');
     el.querySelectorAll('.cls').forEach((b) => b.addEventListener('click', () => {
       el.querySelectorAll('.cls').forEach((x) => x.setAttribute('aria-pressed', x === b));
@@ -55,7 +36,7 @@ export class UI {
   }
 
   diffPicker(el, selected, onPick) {
-    const notes = { story: 'Gentle hits. Your call deck is pre-filled with the right call.', normal: 'You read the attack and build the call yourself. Bots trust you.', savage: 'Full damage, less warning, blue sweeps hit the OTHER half. Bots follow you off a cliff.' };
+    const notes = { story: 'Gentle hits, long casts, your tower is marked for you. Learn the fight here.', normal: 'The real fight. Mistakes hurt and stack Vulnerability; a sloppy party hits the enrage.', savage: 'Full damage, short casts, and blue sweeps hit the OTHER half.' };
     el.innerHTML = Object.entries(DIFFS).map(([id, d]) => `<button data-d="${id}" aria-pressed="${id === selected}">${d.name}</button>`).join('');
     const note = $('diffNote');
     const set = (id) => { el.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.d === id)); if (note) note.textContent = notes[id]; onPick(id); };
@@ -79,17 +60,6 @@ export class UI {
     this.hurtTimer = setTimeout(() => $('vignette').classList.remove('hurt'), 260);
   }
 
-  callBanner(text, orders, who, { mine = false, you = false } = {}) {
-    $('callWho').textContent = you ? `${who} · YOU!` : who;
-    $('callText').textContent = text;
-    $('callIcons').innerHTML = orders.map((o) => `<span class="ic ${o[0] === 'g' && o.length === 2 ? 'wm ' + o[1].toLowerCase() : ''}">${ICON[o] ?? (o.startsWith('st') ? 'ALL ON' : o.startsWith('ru') ? 'RUN' : o)}</span>`).join('');
-    const b = $('callBanner');
-    b.classList.remove('show', 'you'); void b.offsetWidth;
-    b.classList.add('show'); b.classList.toggle('you', you);
-    clearTimeout(this.bannerTimer);
-    this.bannerTimer = setTimeout(() => b.classList.remove('show'), mine ? 1700 : 3000);
-  }
-
   bossLine(text) {
     const el = $('bossLine');
     el.innerHTML = `<small>The Bell Warden</small>${esc(text)}`;
@@ -108,54 +78,23 @@ export class UI {
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
     setTimeout(() => el.classList.remove('show'), 2200);
   }
-  ringCall(ringT) { this.ringT = ringT; $('ringCall').classList.add('show'); }
-
-  // rhythm feedback for my strikes
-  beat(grade, combo) {
-    const el = $('grade');
-    el.textContent = grade === 'p' ? 'PERFECT' : grade === 'g' ? 'GOOD' : grade === 'o' ? 'OFF BEAT' : 'OUT OF RANGE';
-    el.className = 'grade ' + grade; void el.offsetWidth; el.classList.add('show');
-    $('combo').textContent = combo >= 3 ? `${combo} combo` : '';
-    $('combo').classList.toggle('hot', combo >= 12);
-  }
-  onBeat(bi, g) {
-    const dots = $('rhythm').querySelectorAll('.beats i');
-    dots.forEach((d, k) => d.classList.toggle('on', k === ((bi % 4) + 4) % 4));
-    const st = $('aStrike'); st.classList.remove('beat'); void st.offsetWidth; st.classList.add('beat');
-    if (this.ringT != null) {
-      const left = Math.round((this.ringT - bi * BEAT) / BEAT);
-      if (left >= 1 && left <= 8) { $('ringCount').textContent = left <= 4 ? String(left) : '…'; if (left <= 4) audio.sfxAt('tick'); }
-      if (left <= 0) { $('ringCount').textContent = 'RING!'; }
-      if (left < -1) { $('ringCall').classList.remove('show'); this.ringT = null; }
-    }
+  flashSlot(k, kind) {
+    const el = $('s' + (k + 1)); if (!el) return;
+    el.classList.remove('used', 'oor'); void el.offsetWidth; el.classList.add(kind);
   }
 
   // ---------- fight HUD ----------
   fightStart(game) {
     this.game = game;
     this.show('hud');
-    this.ringT = null;
-    $('ringCall').classList.remove('show');
-    document.body.classList.toggle('isCaller', game.isCaller);
-    $('callerPanel').classList.toggle('show', game.isCaller);
-    $('callDeck').classList.toggle('show', game.isCaller);
     $('diffTag').textContent = game.diff.name;
-    $('abilityName').textContent = CLASSES[game.members[game.me].cls].ability;
-    $('party').innerHTML = game.members.map((m, i) => `<div class="pm ${i === game.me ? 'me' : ''}" id="pm${i}" style="--c:${CLASSES[m.cls].color}"><div class="top"><span>${esc(m.name)}${i === game.callerIndex ? ' <span class="pill gold">Caller</span>' : ''}</span><small>${CLASSES[m.cls].name}${m.bot ? ' · bot' : ''} <em class="vuln" title="Vulnerable: next hit +30%">VULN</em></small></div><div class="hpb"><i></i></div></div>`).join('');
-    // call deck target rows
-    const tgt = (row, pre, label) => { $(row).innerHTML = `<span class="lbl">${label}</span>` + game.members.map((m, i) => `<button data-o="${pre}${i}" style="--c:${CLASSES[m.cls].color}" class="who">${esc(m.name)}</button>`).join(''); };
-    tgt('deckStack', 'st', 'All on'); tgt('deckRun', 'ru', 'Run out');
-    $('callDeck').querySelectorAll('button[data-o]').forEach((b) => { b.onpointerdown = (e) => { e.preventDefault(); game.toggleOrder(b.dataset.o); this._deck(game); }; });
+    const def = CLASSES[game.members[game.me].cls];
+    def.skills.forEach((sk, k) => { const el = $('s' + (k + 1)); el.querySelector('b').textContent = sk.name; el.title = `${sk.name}: ${sk.text}${sk.cd ? ` (${sk.cd} s)` : ''}`; el.style.setProperty('--c', def.color); });
+    $('sWind').title = `Second Wind: heal 30% of your HP (${SECOND_WIND.cd} s)`;
+    $('lbName').textContent = def.lb.name; $('sLb').title = `${def.lb.name}: ${def.lb.text}`;
+    $('party').innerHTML = game.members.map((m, i) => `<div class="pm ${i === game.me ? 'me' : ''}" id="pm${i}" style="--c:${CLASSES[m.cls].color}"><div class="top"><span>${esc(m.name)}</span><small>${CLASSES[m.cls].role}${m.bot ? ' · bot' : ''} <em class="vuln" title="Vulnerable: next hit +30%">VULN</em></small></div><div class="hpb"><i></i><span></span></div></div>`).join('');
     $('toasts').innerHTML = '';
-    this._lastUpNext = '';
     this.chip = 1;
-  }
-
-  _deck(g) {
-    const d = new Set(g.draft);
-    $('callDeck').querySelectorAll('button[data-o]').forEach((b) => b.classList.toggle('on', d.has(b.dataset.o)));
-    $('draftText').textContent = g.draft.length ? orderText(g.draft, g.members, { towerOwners: null }) : matchMedia('(pointer:coarse)').matches ? 'pick orders, then tap here' : 'pick orders, then F';
-    $('deckLb').classList.toggle('ready', g.lbGauge() >= 100);
   }
 
   fightUpdate(g) {
@@ -163,65 +102,64 @@ export class UI {
     const cd = $('countdown');
     if (t < 0) {
       cd.classList.add('show');
-      const caller = g.members[g.callerIndex];
-      const touchHint = matchMedia('(pointer:coarse)').matches ? '<br><span class="hint">Drag on the left to move · tap the right side to strike</span>' : '';
-      cd.innerHTML = `${Math.max(1, Math.ceil(-t))}<small>${g.isCaller ? 'You are the Caller. Read the attacks, build the call, press F.' : caller.bot ? `${esc(caller.name)} (AI) is your Caller. Listen, and strike on the beat.` : `${esc(caller.name)} is your Caller. Listen, and strike on the beat.`}${touchHint}</small>`;
+      const touchHint = matchMedia('(pointer:coarse)').matches ? 'Drag on the left to move · tap the right side to attack' : 'Move WASD · attack Space / 1 · skills 2 3 4';
+      cd.innerHTML = `${Math.max(1, Math.ceil(-t))}<small>${esc(g.diff.name)} · pull ${g.s.pull ?? 1}<br><span class="hint">${touchHint}</span></small>`;
     } else cd.classList.remove('show');
-    // boss hp with a white chip trail
     const hp = g.bossHp() / g.maxBossHp;
     this.chip = Math.max(hp, this.chip - 0.0025);
     $('bossHp').style.transform = `scaleX(${hp})`;
     $('bossChip').style.transform = `scaleX(${this.chip})`;
     $('bossPct').textContent = (hp * 100).toFixed(hp < 0.1 ? 1 : 0) + '%';
     $('timer').textContent = `${fmtTime(Math.max(0, t))} / ${fmtTime(g.enrageAt)}`;
-    // cast bar: names for the Caller; the team sees the bar fill but not the name until late
+    // cast bar: everyone sees the name and the fill, starting when the telegraph appears
     const next = g.groups.find((gg) => gg.t > t);
     const cast = $('cast');
-    if (next && next.t - t < 2.2 && t > 0) {
+    if (next && t > 0 && next.t - t <= g.castLead(next)) {
       cast.classList.add('on');
-      const k = 1 - (next.t - t) / 2.2;
-      $('castFill').style.transform = `scaleX(${k})`;
-      const name = next.mechs.map((m) => (m.rev && g.isCaller ? 'Reversed ' : '') + MECH_NAMES[m.kind]).join(' + ');
-      $('castText').textContent = g.isCaller || next.t - t < 0.7 ? name : '? ? ? ?';
-      cast.classList.toggle('hidden', !g.isCaller && next.t - t >= 0.7);
+      const lead = g.castLead(next);
+      $('castFill').style.transform = `scaleX(${1 - (next.t - t) / lead})`;
+      $('castText').textContent = next.mechs.map((m) => mechName(m)).join(' + ');
+      cast.classList.toggle('blue', next.mechs.some((m) => m.rev));
     } else cast.classList.remove('on');
-    // party
     g.members.forEach((m, i) => {
       const el = $('pm' + i); if (!el) return;
       const s = g.st[i];
       el.classList.toggle('down', s.down);
       el.classList.toggle('isVuln', s.vuln > t);
       el.querySelector('i').style.transform = `scaleX(${Math.max(0, s.hp / s.maxHp)})`;
+      el.querySelector('.hpb span').textContent = s.down ? 'DOWN' : Math.ceil(s.hp);
     });
-    // abilities + limit gauge
+    // my bar, buffs, hotbar
     const me = g.st[g.me], def = CLASSES[g.members[g.me].cls];
-    $('aRoll').querySelector('i').style.height = `${Math.max(0, me.rollCd / 3) * 100}%`;
-    $('aAbility').querySelector('i').style.height = `${Math.max(0, me.abilityCd / def.abilityCd) * 100}%`;
+    $('selfHp').style.transform = `scaleX(${Math.max(0, me.hp / me.maxHp)})`;
+    $('selfHpT').textContent = `${Math.ceil(me.hp)} / ${me.maxHp}`;
+    const buffs = [];
+    if (me.rampUntil > t) buffs.push(['Rampart', me.rampUntil - t, 'b']);
+    if (g.wallUntil > t) buffs.push(['Bronze Wall', g.wallUntil - t, 'b']);
+    if (g.st.some((o) => o.rallyUntil > t && o.rallyFor.includes(g.me))) buffs.push(['Rally', Math.max(...g.st.map((o) => o.rallyUntil)) - t, 'b']);
+    if (me.furyUntil > t) buffs.push(['Fury', me.furyUntil - t, 'p']);
+    if (me.barrageUntil > t) buffs.push(['Barrage', me.barrageUntil - t, 'c']);
+    if (g.st.some((w, j) => w.wardUntil >= t && w.wardFor.includes(g.me) && !me.absorbUsed.has(`${j}:${w.wardUntil}`))) buffs.push(['Ward', 0, 'g']);
+    if (me.vuln > t) buffs.push(['Vulnerable', me.vuln - t, 'r']);
+    const bh = buffs.map(([n, left, c]) => `<span class="bf ${c}">${n}${left > 0 ? ' ' + Math.ceil(left) : ''}</span>`).join('');
+    if (bh !== this._bh) { $('selfBuffs').innerHTML = bh; this._bh = bh; }
+    def.skills.forEach((sk, k) => {
+      const el = $('s' + (k + 1));
+      const left = sk.gcd ? g.gcdLeft(g.me) : g.cdLeft(g.me, sk.id), tot = sk.gcd ? GCD : sk.cd;
+      el.querySelector('i').style.setProperty('--p', `${(left / tot) * 100}%`);
+      el.classList.toggle('cooling', left > 0);
+      el.dataset.left = !sk.gcd && left > 0 ? Math.ceil(left) : '';
+      if (sk.combo) el.querySelector('b').textContent = `${sk.name} ${(t - me.comboT > 6 ? 0 : me.combo) + 1}/3`;
+    });
+    const wl = Math.max(0, me.swAt - t);
+    $('sWind').querySelector('i').style.setProperty('--p', `${(wl / SECOND_WIND.cd) * 100}%`); $('sWind').dataset.left = wl > 0 ? Math.ceil(wl) : '';
+    const rl = Math.max(0, me.rollCd);
+    $('sRoll').querySelector('i').style.setProperty('--p', `${(rl / 3) * 100}%`);
     const lb = g.lbGauge();
     $('lbFill').style.transform = `scaleX(${lb / 100})`;
     $('lb').classList.toggle('full', lb >= 100);
+    $('sLb').classList.toggle('ready', lb >= 100);
     $('downNote').classList.toggle('show', me.down && !g.over);
-    if (g.isCaller) {
-      this._deck(g);
-      const ups = g.groups.filter((gg) => gg.t > t).slice(0, 2);
-      const html = ups.map((gg) => {
-        const called = g.calls.get(gg.idx);
-        const inWindow = gg.t - t <= g.callerLead;
-        if (gg.t - t > g.callerLead + 5) return '';
-        const dg = g.described(gg);
-        const tells = dg.mechs.map((m) => mechTell(m, g.members)).filter(Boolean).join('<br>');
-        const hint = g.diff.hint && inWindow ? `<div class="say">Call: "${esc(orderText(correctOrders(dg), g.members))}"</div>` : '';
-        const status = called ? `<div class="called">${called.orders.length ? 'Called: ' + esc(orderText(called.orders, g.members)) : 'Called'}</div>` : '';
-        return `<div class="nx ${called ? 'done' : inWindow ? 'live' : ''}"><div class="when">${inWindow ? 'in ' + (gg.t - t).toFixed(1) + ' s' : 'next'}</div>${inWindow ? `<div class="what">${tells}</div>${hint}${status}` : '<div class="what dim">Watch the Warden…</div>'}</div>`;
-      }).join('');
-      const out = html || '<div class="nx"><div class="what dim">Nothing in sight. Strike on the beat and fill the Limit gauge.</div></div>';
-      if (out !== this._lastUpNext) { $('upNext').innerHTML = out; this._lastUpNext = out; }
-      const pending = g.callable();
-      $('bCall').classList.toggle('pulse', !!pending && g.draft.length > 0);
-      $('aCall').classList.toggle('pulse', !!pending);
-      // Story: pre-fill the right call when an attack comes into view
-      if (g.diff.hint && pending && !g.draft.length && this._hinted !== pending.idx) { this._hinted = pending.idx; g.draft = correctOrders(g.described(pending)).filter((o) => o !== 'ad'); }
-    }
   }
 
   // ---------- results ----------
@@ -230,14 +168,11 @@ export class UI {
     this.show('results');
     const win = g.over === 'victory';
     const pct = (g.bossHp() / g.maxBossHp) * 100;
-    const calls = g.callLog.filter((c) => c.orders.length);
-    const right = calls.filter((c) => c.right).length;
-    const acc = calls.length ? right / calls.length : 0;
     const deaths = g.st.reduce((a, s) => a + s.deaths, 0);
-    const perfect = g.st.reduce((a, s) => a + s.perfects, 0), strikes = g.st.reduce((a, s) => a + s.perfects + s.goods + s.offs, 0);
-    // grade
-    let score = win ? 60 : Math.max(0, 50 - pct / 2);
-    score += acc * 20 - deaths * 4 + (strikes ? (perfect / strikes) * 10 : 0) + (win ? Math.max(0, (240 - g.t) / 6) : 0);
+    const hits = g.st.reduce((a, s) => a + s.hits, 0);
+    // grade: clear, speed, clean play
+    let score = win ? 62 : Math.max(0, 50 - pct / 2);
+    score += Math.max(0, 22 - hits * 1.5) - deaths * 4 + (win ? Math.max(0, (240 - g.t) / 5) : 0);
     const grade = score >= 92 ? 'S' : score >= 78 ? 'A' : score >= 62 ? 'B' : score >= 40 ? 'C' : 'D';
     this.lastGrade = grade;
     $('resGrade').textContent = grade; $('resGrade').className = 'gradeBig g' + grade;
@@ -251,28 +186,24 @@ export class UI {
     const aw = [];
     const by = (f) => g.st.map((s, i) => ({ i, v: f(s, i) })).sort((a, b) => b.v - a.v)[0];
     const top = by((s) => s.dm); aw.push(['Bell ringer', `${g.members[top.i].name}: most damage`]);
-    const pc = by((s) => s.maxCombo); if (pc.v >= 8) aw.push(['On the beat', `${g.members[pc.i].name}: ${pc.v} perfect in a row`]);
+    const hl = by((s) => s.healed); if (hl.v > 50) aw.push(['Lifeline', `${g.members[hl.i].name}: ${Math.round(hl.v)} healing`]);
     const fl = by((s) => s.deaths); if (fl.v >= 2) aw.push(['Floor inspector', `${g.members[fl.i].name}: down ${fl.v} times`]);
     const hb = by((s) => s.hits); if (hb.v >= 4) aw.push(['Hug the bell', `${g.members[hb.i].name}: took ${hb.v} big hits`]);
-    const wrong = calls.filter((c) => !c.right);
-    const dueN = g.groups.filter((gg) => gg.t <= g.t && gg.mechs.some((m) => !['shatter', 'enrage'].includes(m.kind))).length;
-    if (wrong.length) aw.push(['Caller confession', `${wrong.length} wrong call${wrong.length > 1 ? 's' : ''} out of ${calls.length}`]);
-    else if (calls.length && calls.length >= dueN) aw.push(['Flawless voice', `all ${calls.length} attacks called right`]);
-    else if (dueN) aw.push(['Quiet Caller', `${dueN - calls.length} of ${dueN} attacks not called`]);
-    const rings = g.ringCalls.length; if (rings) aw.push(['Ring it!', `the bell was rung ${rings} time${rings > 1 ? 's' : ''}`]);
+    const tk = by((s, i) => (g.members[i].cls === 'guard' ? s.taken : 0)); if (tk.v > 200) aw.push(['Bronze wall', `${g.members[tk.i].name}: soaked ${Math.round(tk.v)} damage`]);
+    if (!hits && win) aw.push(['Clean pull', 'nobody took a big hit']);
+    const worst = Object.entries(g.hurtLog || {}).filter(([k]) => !/swat|Cracked|Final/.test(k)).sort((a, b) => b[1] - a[1])[0];
+    if (worst) aw.push(['Nemesis', `${worst[0]}: ${worst[1]} damage taken`]);
     if (!win && lastDown.length) aw.push(['Last words', lastDown[0]]);
     this.awards = aw;
     $('resAwards').innerHTML = aw.map(([a, b]) => `<div class="aw"><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('');
     const rows = g.members.map((m, i) => {
       const s = g.st[i];
-      return `<tr><td><span style="color:${CLASSES[m.cls].color};font-weight:800">${esc(m.name)}</span>${i === g.callerIndex ? ' <span class="pill gold">Caller</span>' : ''}${m.bot ? ' <small class="muted">bot</small>' : ''}</td><td class="n">${Math.round(s.dm)}</td><td class="n">${s.perfects}</td><td class="n">${s.maxCombo}</td><td class="n">${s.hits}</td><td class="n">${s.deaths}</td></tr>`;
+      return `<tr><td><span style="color:${CLASSES[m.cls].color};font-weight:800">${esc(m.name)}</span> <small class="muted">${CLASSES[m.cls].role}${m.bot ? ' · bot' : ''}</small></td><td class="n">${Math.round(s.dm)}</td><td class="n">${Math.round(s.healed)}</td><td class="n">${s.hits}</td><td class="n">${s.deaths}</td></tr>`;
     }).join('');
-    $('resTable').innerHTML = `<tr><th>Player</th><th style="text-align:right">Damage</th><th style="text-align:right">Perfect</th><th style="text-align:right">Best combo</th><th style="text-align:right">Big hits</th><th style="text-align:right">Falls</th></tr>${rows}`;
-    const leads = calls.map((c) => c.lead);
-    const avg = leads.length ? leads.reduce((a, b) => a + b, 0) / leads.length : 0;
-    const due = g.groups.filter((gg) => gg.t <= g.t && gg.mechs.some((m) => !['shatter', 'enrage'].includes(m.kind))).length;
-    $('resCalls').innerHTML = `<h3>Calls by ${esc(g.members[g.callerIndex].name)}</h3><div class="g"><span>Called</span><b>${calls.length} of ${due}</b></div><div class="g"><span>Right</span><b>${right} of ${calls.length}</b></div><div class="g"><span>Average warning</span><b>${avg.toFixed(1)} s</b></div>`;
-    $('bSwap').textContent = g.s.mode === 'solo-call' ? 'Try as Team' : g.s.mode === 'solo-team' ? 'Try as Caller' : 'Back to lobby';
+    $('resTable').innerHTML = `<tr><th>Player</th><th style="text-align:right">Damage</th><th style="text-align:right">Healing</th><th style="text-align:right">Big hits</th><th style="text-align:right">Falls</th></tr>${rows}`;
+    const top3 = Object.entries(g.hurtLog || {}).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    $('resCalls').innerHTML = `<h3>What hurt most</h3>${top3.map(([k, v]) => `<div class="g"><span>${esc(k)}</span><b>${v}</b></div>`).join('') || '<div class="g"><span>Nothing. Wow.</span></div>'}`;
+    $('bSwap').textContent = g.s.online ? 'Back to lobby' : 'Change class';
     $('bRetry').style.display = g.s.online ? 'none' : '';
     this.drawReplay(g, null);
     $('replayNote').textContent = win ? '' : 'Watch who stood where when it went wrong.';
@@ -287,20 +218,20 @@ export class UI {
     x.fillStyle = grd; x.fillRect(0, 0, 1080, 1350);
     try { this.renderNow?.(); const v = document.getElementById('view'); const sw = v.width, sh = Math.min(v.height, sw * 640 / 1080); x.drawImage(v, 0, (v.height - sh) / 2, sw, sh, 0, 0, 1080, 640); } catch (e) { /* no frame */ }
     x.fillStyle = 'rgba(18,10,24,.55)'; x.fillRect(0, 0, 1080, 640);
-    x.textAlign = 'center'; x.fillStyle = '#ffd04d'; x.font = '800 120px "Baloo 2",sans-serif'; x.fillText('Call It!', 540, 170);
+    x.textAlign = 'center'; x.fillStyle = '#ffd04d'; x.font = '800 120px "Baloo 2",sans-serif'; x.fillText('One More Pull', 540, 170);
     x.fillStyle = '#fff'; x.font = '800 74px "Baloo 2",sans-serif'; x.fillText(g.over === 'victory' ? 'BELL SILENCED' : 'WIPE', 540, 300);
     x.font = '700 42px "Baloo 2",sans-serif'; x.fillStyle = '#e8d9ef'; x.fillText($('resSub').textContent, 540, 380);
     x.font = '800 260px "Baloo 2",sans-serif'; x.fillStyle = this.lastGrade === 'S' ? '#ffd04d' : '#fff'; x.fillText(this.lastGrade, 540, 620);
     x.textAlign = 'left'; let y = 730;
     x.font = '800 44px "Baloo 2",sans-serif';
-    g.members.forEach((m, i) => { x.fillStyle = CLASSES[m.cls].color; x.fillText(`${m.name}${i === g.callerIndex ? '  (Caller)' : ''}`, 90, y); x.fillStyle = '#e8d9ef'; x.textAlign = 'right'; x.fillText(`${Math.round(g.st[i].dm)} dmg · ${g.st[i].perfects} perfect`, 990, y); x.textAlign = 'left'; y += 64; });
+    g.members.forEach((m, i) => { x.fillStyle = CLASSES[m.cls].color; x.fillText(`${m.name}  ·  ${CLASSES[m.cls].name}`, 90, y); x.fillStyle = '#e8d9ef'; x.textAlign = 'right'; x.fillText(`${Math.round(g.st[i].dm)} dmg${g.st[i].healed > 50 ? ` · ${Math.round(g.st[i].healed)} heal` : ''}`, 990, y); x.textAlign = 'left'; y += 64; });
     y += 20; x.font = '700 38px "Baloo 2",sans-serif';
     for (const [a, b] of (this.awards || []).slice(0, 5)) { x.fillStyle = '#ffd04d'; x.fillText(a, 90, y); x.fillStyle = '#fff'; x.fillText(b, 420, y); y += 56; }
-    x.textAlign = 'center'; x.fillStyle = '#9a86a6'; x.font = '700 32px "Baloo 2",sans-serif'; x.fillText('One player sees the future. Everyone else listens.', 540, 1310);
+    x.textAlign = 'center'; x.fillStyle = '#9a86a6'; x.font = '700 32px "Baloo 2",sans-serif'; x.fillText('Learn the dance. Wipe. Go again.', 540, 1310);
     c.toBlob((b) => {
       if (!b) return;
       const url = URL.createObjectURL(b);
-      const a = document.createElement('a'); a.href = url; a.download = `call-it-${g.over}-${Date.now()}.png`;
+      const a = document.createElement('a'); a.href = url; a.download = `one-more-pull-${g.over}-${Date.now()}.png`;
       document.body.appendChild(a); try { a.click(); } catch (e) { /* blocked */ } a.remove();
       // also show it, so it can be long-pressed or right-clicked to save where downloads are blocked
       let m = document.getElementById('cardModal');
@@ -347,8 +278,8 @@ export class UI {
     });
     ctx.fillStyle = 'rgba(30,15,34,.85)'; ctx.fillRect(0, 0, W, 26);
     ctx.fillStyle = '#ffd04d'; ctx.textAlign = 'left'; ctx.font = '700 13px "Baloo 2",sans-serif';
-    const recent = g.callLog.filter((cl) => cl.at <= f.t && cl.at > f.t - 4).at(-1);
-    ctx.fillText(recent ? `Called ${(f.t - recent.at).toFixed(1)} s ago: ${orderText(recent.orders, g.members)}${recent.right ? '' : '  (wrong!)'}` : `${fmtTime(f.t)} · no recent call`, 8, 14);
+    const near = g.groups.filter((gg) => gg.t <= f.t + 3 && gg.t > f.t - 1).at(0);
+    ctx.fillText(near ? `${fmtTime(f.t)} · ${near.mechs.map((m) => mechName(m)).join(' + ')} ${near.t > f.t ? 'in ' + (near.t - f.t).toFixed(1) + ' s' : ''}` : fmtTime(f.t), 8, 14);
     ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(0, W - 4, W, 4);
     ctx.fillStyle = '#ffd04d'; ctx.fillRect(0, W - 4, W * ((f.t - start) / Math.max(0.1, end - start)), 4);
   }

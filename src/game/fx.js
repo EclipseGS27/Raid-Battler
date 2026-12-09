@@ -38,6 +38,13 @@ export class Fx {
     this.sparkGeo = new THREE.OctahedronGeometry(0.09, 0);
     this.shardGeo = new THREE.TetrahedronGeometry(0.22, 0);
   }
+  // a column of light (Raise)
+  pillar(x, z, color = 0xfff4d6) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 8, 20, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    m.position.set(x, 4, z);
+    m.userData.dispose = () => { m.geometry.dispose(); m.material.dispose(); };
+    this.add(m, 0.9, (k) => { m.material.opacity = 0.6 * (1 - k); m.scale.set(1 - k * 0.6, 1, 1 - k * 0.6); });
+  }
   clear() { for (const it of this.items) { this.scene.remove(it.obj); it.obj.userData.dispose?.(); } this.items = []; }
 
   add(obj, dur, update) { this.scene.add(obj); this.items.push({ obj, t: 0, dur, update }); }
@@ -114,8 +121,9 @@ export class Fx {
   }
 
   // kind: 'me' (big red), 'ally' (small), 'gold' (Limit Break), or a CSS colour
-  number(x, y, z, text, kind = 'ally') {
+  number(x, y, z, text, kind = 'ally', scale = null) {
     const style = kind === 'me' ? { c: '#ff4a3a', sc: 1.4 } : kind === 'ally' ? { c: '#ffd9cf', sc: 0.9 } : kind === 'gold' ? { c: '#ffd04d', sc: 2.4 } : { c: kind, sc: 1 };
+    if (scale) style.sc = scale;
     const s = makeLabel(text, { color: style.c, bg: null, size: 72, scale: style.sc, stroke: 14 });
     const bx = s.scale.x, by = s.scale.y;
     s.position.set(x + (Math.random() - 0.5) * 0.8, y, z);

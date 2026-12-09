@@ -1,10 +1,11 @@
-# Call It!
+# One More Pull
 
-A 3D co-op raid boss game for the browser. One player, the Caller, sees the boss's attacks
-seconds early; everyone else survives on the Caller's callouts.
+A 3D co-op raid boss game for the browser, in the style of FFXIV and WoW raids. Pick a Guard
+(tank), Medic (healer), Striker or Ranger, read the cast bar and telegraphs, use your kit, and
+take down the Bell Warden solo with bots or with up to 4 friends online.
 
 Live build: published as a claude.ai artifact (Three.js, no server). Multiplayer runs over the
-artifact `room` capability, the AI Caller's voice over the `tts` capability.
+artifact `room` capability.
 
 ## Run it locally
 
@@ -18,8 +19,8 @@ Handy URL flags (local testing):
 
 | Flag | Effect |
 | --- | --- |
-| `?auto=call` / `?auto=team` | Skip menus, start a solo fight as Caller / as Team |
-| `&autocall=1` | The Caller calls every mechanic automatically |
+| `?auto=solo` | Skip menus, start a solo fight |
+| `&cls=guard` | Class for an auto-started fight (guard, medic, striker, ranger) |
 | `&autoplay=1` | Your character plays itself (bot brain with full knowledge) |
 | `&seed=abc` | Fixed fight seed |
 | `&speed=2` | Run the fight clock faster |

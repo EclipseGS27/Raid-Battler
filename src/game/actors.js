@@ -69,9 +69,15 @@ export class Hero {
     this.isMe = on;
     if (!on) return;
     this.ring.scale.setScalar(1.25);
-    // beat ring: shrinks onto my ring on every beat of the music
-    this.beatRing = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xfff4d6, transparent: true, opacity: 0, depthWrite: false }));
-    this.beatRing.position.y = 0.07; this.group.add(this.beatRing);
+  }
+  // coloured ground aura for buffs (Rampart, Fury, ...); null hides it
+  setAura(color) {
+    if (!this.aura) {
+      this.aura = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending }));
+      this.aura.position.y = 0.08; this.group.add(this.aura);
+    }
+    this.aura.visible = color != null && !this.down;
+    if (color != null) { this.aura.material.color.setHex(color); this.aura.scale.setScalar(1.7 + Math.sin(performance.now() / 160) * 0.12); }
   }
   // k: 1 right on the beat, falling to 0 just before the next one
   pulse(k) {

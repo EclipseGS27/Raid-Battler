@@ -323,6 +323,7 @@ export class Audio {
       case 'call': if (has) { this.play('ping', t, { gain: 0.7 }); this.play('bong', t + 0.05, { gain: 0.35 }); } else this._osc('sine', 988, t, 0.12, 0.14, d); break;
       case 'ping': if (has) this.play('tick', t, { gain: 0.8 }); else this._osc('sine', 1568, t, 0.15, 0.08, d); break;
       case 'click': if (has) this.play('ui_click', t, { gain: 0.6 }); break;
+      case 'heal': if (has) this.play('ward', t, { gain: 0.35, rate: 1.4 }); [76, 79, 84].forEach((n, i) => this.note('vns', n, t + i * 0.05, { gain: 0.12, verb: 0.5, dest: d })); break;
       case 'tick': if (has) this.play('tick', t, { gain: 0.6 }); this.note('bell', 'A6', t, { gain: 0.15, dest: d }); break;
       case 'hover': if (has) this.play('ui_hover', t, { gain: 0.25 }); break;
       case 'ok': if (has) this.play('ui_ok', t, { gain: 0.6 }); break;
