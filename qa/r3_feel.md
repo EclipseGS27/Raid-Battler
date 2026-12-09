@@ -1,0 +1,53 @@
+# Round 3: game feel and presentation ("the critic")
+
+Shots: /tmp/qa_feel/ (`p_*`/`q_*` are frame-exact captures driven by a fake clock at 60 fps, `a_*` are real-clock captures at speed 0.25, `play_*` are my keyboard run as Striker on Normal (survived to 1:40 with 0 deaths, 151 damage from swats and 46 from spread), `m_*` are menus). Note: decals that linger across timeline jumps in `p_`/`q_` shots are a capture artifact and are not counted below.
+
+## First impression
+The bones are good: a bronze bell with fists, a 0.66 s keyframed wind-up that lands exactly on the resolve, a white-hot Toll Sweep blade (q_11), and a gold "487" Limit Break bloom (p_22) give it real Vlambeer moments. But the camera is a security cam bolted to the ceiling, so every vertical beat (the 16 m intro drop, the slam leap, the Striker's 6.5 m LB leap) is flattened into nothing. The VFX also speak a different visual language from the KayKit world: glowing ink-root cracks, salmon fists and laser sounds. It is juicy but not yet authored. It doesn't look like one person art-directed it.
+
+## Would I play again / pay / tell friends?
+I'd play again, because the boss telegraphs honestly and the hits land on frame. I wouldn't pay yet, and I wouldn't clip it. The moments a stream would clip are the victory, phase 2 and the LB, and each one is undercut: omens keep running over the victory, the phase card is printed on top of a whiteout, and the LB has no camera.
+
+## What already works
+- Boss strikes are authored so the hit lands on the resolve, with spring overshoot (boss.js:19). The punch, slam and toll anticipation read clearly.
+- The Toll Sweep blade with its dust wake and half-arena flash is the best single effect in the game (q_09, q_11).
+- The omen shader has a rim, a fill front and a white pre-snapshot flash (telegraphs.js:24). It is properly FFXIV.
+- Hit-stop exists, is scaled by severity, and runs effects on "effect time" (game.js:713, vfx.js:4).
+- Mechanic names and sound layering per attack are strong (audio.js:432-442).
+
+## Top 15 issues (ranked by fun lost)
+
+1. **BLOCKER: Victory is stomped by live omens.** `_end()` clears the telegraphs (game.js:638), but `_visuals` keeps calling `tele.update` (game.js:736), so they rebuild. In q_26 and q_28, 1 s after the kill, "Toll Sweep + Scattering Peal" is still casting with omens on the floor while the boss shatters and "The hour... passes..." plays. Fix: skip `tele.update` and the cast bar when `this.over`, and fade the omens out over 0.3 s.
+2. **MAJOR: The "120 BPM locked score" is dead code.** `this.procedural` is never set, so `_fightStep` never runs (audio.js:250). The fight plays free-running mp3 loops (p2 is 165 BPM, enrage 141 BPM, CREDITS.md), so resolves do not land on the music. Fix: either beat-match the loops (start p1 at `ctxAt(0)` with a known BPM and put the phase change on a bar line) or turn the procedural score back on.
+3. **MAJOR: Your own hit pays off 0.3-0.4 s before the weapon connects.** `_hit` spawns the damage number, the `strike` impact sound and the finisher hit-stop at keypress (game.js:209-213). The blade lands later at `M.hit/M.speed`, which is 0.41 s for the Striker chop (skillfx.js:41), and plays a second impact sound. The result is a double thud and hit-stop on the wind-up. Fix: move the number, `strike` and freeze into SkillFx's `onHit` callback.
+4. **MAJOR: The camera never moves for drama.** It has a fixed offset of (0, 19, 13.5) (world.js:22). The intro boss falls from y=16, entirely above the frustum (p_03: an empty arena at -2.85, and then the bell is just there). Fix: a 1.2 s intro shot that tilts up to the falling bell, plus small pitch-down pushes for the slam, LB leap and phase 2. Also project a growing landing shadow or omen before touchdown.
+5. **MAJOR: Hit-stop freezes the visuals but not the sim.** During the 0.25 s phase-2 freeze, positions keep updating from sim (`h.pos.set(s.x…)`) while the animations run at 5%, so characters ice-skate (q_15→q_17: t advanced 0.2 s inside the "freeze"). Fix: either briefly hold the rendered positions or keep the freeze under 80 ms. For big beats, use a short sim slow-mo (offline only).
+6. **MAJOR: Phase 2 is a flash, not a transformation.** The "Phase 2" card appears on the whiteout frame and is unreadable (q_15). Afterwards the Warden looks the same: the 7 thin crack sticks are invisible at this camera distance (q_21). Fix: delay the card 0.4 s so it lands after the bloom. Permanently change the silhouette: shed a bronze band, add a molten seam ring, make the eyes red, and replace the arm rings with chains of fire.
+7. **MAJOR: Crack decals clash with the art direction.** A procedural 512 px hairline web (vfx.js:47) reads as black ink roots under the boss (p_08) and as orange lightning in phase 2 and on the kill (q_19, q_28). It is high-frequency 2D line art in a chunky flat-shaded world. Fix: use 5-8 thick, faceted wedge cracks (low-poly fissure meshes or a polygonal mask) and drop the black under-layer.
+8. **MAJOR: The Warden's stone fists go salmon pink whenever it charges.** `matStone` gets an emissive of 0xff6a1a × 0.35 under a boss point light of up to 26 intensity (boss.js:322, 328). The fists read as pink plastic against the bronze (p_09, q_05, play_06). Fix: cap the stone emissive at 0.1, keep the glow in the knuckle and band meshes, and keep the stone purple-grey.
+9. **MAJOR: Tonal leaks: sci-fi audio in a bell tower.** The countdown and endings use the Kenney arcade announcer ("vo_mission_completed", "vo_mission_failed", audio.js:403-404). Ranger shots are a "Doomsday laser cannon" (audio.js:454, CREDITS.md), and the snipe has a red laser sight (skillfx.js). Fix: replace the announcer with bell tolls and a voiced Warden line, use bowstring plus arrow thunk sounds, and make the sight a gold glint.
+10. **MAJOR: The Limit Break isn't a cinematic.** The boss keeps casting through it ("Gathering Chime" in p_22), the only banner is a tiny toast that covers the party frame (p_18), and the leap is invisible from the top-down camera. Fix: 0.6 s of letterbox bars, a class-coloured name banner, a camera push-in on the caster, and a 0.3x slow-mo on impact. Pause the cast bar for the LB's 1.2 s.
+11. **MAJOR: Damage numbers pile up on the bell.** "19 24 35 14 65" stack illegibly at one point (p_09, q_13). Ally numbers spawn at the same spot. Fix: show only your own numbers on the boss, fan them along an arc, merge any number within 150 ms into the previous one, and keep the gold crit at 1.3x.
+12. **MAJOR: The HUD hides the south of the arena, where "run out" sends you.** In play_00 my buster omen and character sit under the LB bar, the HP bar and the hotbar. Fix: shift the camera target 1.5 m south (`followBias` z), or move the self bars into the hotbar strip.
+13. **MINOR: Three UI languages are mixed.** The bubbly Baloo 2 font, pixelated Kenney frames at 1x (thin gold hairlines with nub corners) and web-green HP bars (crop_hotbar, crop_party). The icons are around 24 px of dark-on-dark (Cleaver is barely visible). The menus use none of the brass. Fix: render the frames at 2-3x scale so the pixel bevel reads, use a serif or blackletter display face for titles, make the HP bars brass-gold, and roughly double the icon size.
+14. **MINOR: The intro can be skipped entirely.** `startAt = now + 4.5 s` (main.js:118), and the intro only plays if the first frame happens before t=-3.4 (game.js:144). From the menu my first frame arrived at t=+2.35 because of shader compile, so there was no drop and no countdown (m_05_start0). Slow GPUs will lose it too. Fix: call `renderer.compile()` first and set `startAt` after the first rendered frame.
+15. **MINOR: Every scratch gets the full hurt package.** A -2 damage tick triggers the red vignette, trauma 0.2 and a hit sound (game.js:551-553, p_12). Fix: below 10 damage, show only the number. That keeps the vignette meaningful.
+
+Performance: idle is about 110 draw calls and 68k tris. Measured peaks were 280-340 calls and about 520 live particles (spread, LB, shatter), plus 3 pooled flash lights, 4 torch lights and the boss light, all on MeshStandard. That is fine on desktop. The per-effect `_mat()` materials and 8 point lights are the mobile risk.
+
+## The 5 moments that should give chills and don't yet
+1. **The drop.** You never see the bell fall. You should watch it plunge into the camera, see its shadow swell, and feel the roar shake dust off the walls.
+2. **"Cracked... but not SILENCED!"** The line, the whiteout and the card all fire on the same frame and cancel each other out. Stage it as: freeze, crack, a beat of silence, the card, then the music drop.
+3. **The killing blow.** The omens keep running, the music cuts 0.3 s in, and "BELL SILENCED" appears before the bell even bursts. It should be: 0.4 s slow-mo, the clapper falling silent, a final dying toll, then the burst.
+4. **Limit Break.** "487" is great, but there is no camera, no banner and no pause. It should feel like FFXIV's LB3, not a big crit.
+5. **The Final Toll at 4:00.** It is a whiteout followed by "mission failed" in an arcade voice. It should be the bell tolling 12 times, the floor going black ring by ring, and the party being swallowed one at a time.
+
+## Art direction verdict
+The KayKit low-poly world, the purple dusk sky and the bronze bell are coherent and charming. The new layer is not. The Kenney particle masks themselves fit (stars, smoke, slashes). What breaks it is the line-art cracks, the pinkened stone, the electric and laser sound palette, and a HUD that mixes pixel frames, a bubbly font and web green. Pick one rule: chunky, faceted and brass-lit. Every effect should be either a faceted shape or a soft glow, never a hairline. Every UI element should be brass on plum with one display face.
+
+## 5 ideas that would make it special
+1. **The Warden as a living instrument.** Its idle hum pitch-shifts with its HP, every mechanic is a different bell note, and phase 2 is the same melody played out of tune. Players learn the fight by ear.
+2. **"Hades death screen" per pull.** On a wipe, freeze on the killing frame, desaturate, and name the mechanic and the culprit with a 1-line Warden taunt, then show "Pull 7". That is shareable on its own.
+3. **Camera director.** Five authored shots (intro, phase 2, LB, enrage, kill), each 1-2 s, all skippable in multiplayer sync.
+4. **Arena scars.** Each phase leaves permanent geometry: phase 2 shears off a floor ring that drops 0.3 m, and enrage makes the torches gutter out, so the 4-minute fight tells a visual story.
+5. **Perfect-dodge ring.** A roll that overlaps a resolve inside its last 150 ms earns a brass chime, a 60 ms slow-mo and a gold outline. Pay off skill, not just survival.
