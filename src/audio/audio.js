@@ -110,6 +110,42 @@ export class Audio {
     window.__audioLoaded = Object.keys(this.buf).length;
   }
 
+  // ---------- recorded music (CC0 orchestral tracks, one module per track, loaded on demand) ----------
+  async _track(name) {
+    this.tracks ||= {};
+    if (this.tracks[name]) return this.tracks[name];
+    this.tracks[name] = (async () => {
+      const mod = await import(/* @vite-ignore */ new URL('./audio/music_' + name + '.js', document.baseURI).href);
+      const bin = atob(mod.default); const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return this.ctx.decodeAudioData(u8.buffer);
+    })().catch((e) => { console.warn('track failed', name, String(e)); this.tracks[name] = null; return null; });
+    return this.tracks[name];
+  }
+  preloadTracks(names) { if (this.ctx) names.forEach((n) => this._track(n)); }
+  async playTrack(name, { loop = true, fade = 1.5, gain = 0.85 } = {}) {
+    if (!this.ctx) return;
+    this.wantTrack = name;
+    const buf = await this._track(name);
+    if (!buf || this.wantTrack !== name || !this.enabled) return;
+    const c = this.ctx, t = c.currentTime;
+    if (this.cur && this.cur.name === name) return;
+    this._fadeOutTrack(fade);
+    const src = c.createBufferSource(), g = c.createGain();
+    src.buffer = buf; src.loop = loop;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + Math.max(0.05, fade * 0.6));
+    src.connect(g); g.connect(this.music);
+    src.start(t);
+    this.cur = { name, src, g };
+  }
+  _fadeOutTrack(fade = 1) {
+    const cur = this.cur; if (!cur || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    cur.g.gain.cancelScheduledValues(t); cur.g.gain.setValueAtTime(cur.g.gain.value, t); cur.g.gain.linearRampToValueAtTime(0.0001, t + fade);
+    try { cur.src.stop(t + fade + 0.05); } catch (e) { /* stopped */ }
+    this.cur = null;
+  }
+
   setMuted(m) { this.enabled = !m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : this.vol.master, this.ctx.currentTime, 0.02); }
   duck(on) { if (this.music) this.music.gain.setTargetAtTime(on ? this.vol.music * 0.4 : this.vol.music, this.ctx.currentTime, 0.08); }
 
@@ -170,11 +206,16 @@ export class Audio {
     this.musicMode = mode;
     this.clockFn = clockFn;
     this.offset = null;
+    this.lastStep = null;
+    if (mode === 'menu') this.playTrack('menu', { gain: 0.7 });
+    if (mode === 'fight') { this.playTrack('p1'); this.preloadTracks(['p2', 'enrage', 'victory']); }
     if (mode === 'menu' || !clockFn) { this.step = 0; this.nextTime = this.ctx.currentTime + 0.08; }
     if (!this.timer) this.timer = setInterval(() => this._schedule(), 25);
   }
   stopMusic(fade = 0.6) {
     this.musicMode = 'off';
+    this.wantTrack = null;
+    this._fadeOutTrack(fade);
     if (this.music && this.ctx) {
       const g = this.music.gain, t = this.ctx.currentTime;
       g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0.0001, t + fade);
@@ -184,7 +225,10 @@ export class Audio {
       setTimeout(() => { try { old.disconnect(); } catch (e) { /* gone */ } }, (fade + 0.1) * 1000);
     }
   }
-  setLayer(l) { this.layer = l; }
+  setLayer(l) {
+    this.layer = l;
+    if (this.musicMode === 'fight') this.playTrack(l >= 2 ? 'enrage' : l === 1 ? 'p2' : 'p1', { fade: l >= 2 ? 0.8 : 1.2 });
+  }
   setCues(list) { this.cues = list.slice().sort((a, b) => a.t - b.t); this.cueDone = new Set(); }
   // fight time -> audio context time
   ctxAt(fightT) { return this.offset == null ? null : fightT + this.offset; }
@@ -203,7 +247,7 @@ export class Audio {
       while ((this.lastStep + 1) * spb + this.offset < now + ahead) {
         const s = ++this.lastStep;
         const t = s * spb + this.offset;
-        if (t >= now - 0.02 && s >= 0) this._fightStep(s, t);
+        if (t >= now - 0.02 && s >= 0 && this.procedural) this._fightStep(s, t);
       }
       // risers into each hit
       for (const c of this.cues) {
@@ -212,13 +256,13 @@ export class Audio {
         if (start > now + ahead) break;
         this.cueDone.add(c);
         if (start < now - 0.1 || !this.enabled) continue;
-        this.play(c.big ? 'riser2' : 'riser1', start, { gain: c.big ? 0.75 : 0.5, dest: this.music, verb: 0.3 });
+        this.play(c.big ? 'riser2' : 'riser1', start, { gain: c.big ? 0.45 : 0.3, dest: this.sfx, verb: 0.3 });
       }
       return;
     }
     while (this.nextTime < now + ahead) {
       if (this.nextTime >= now - 0.05) {
-        if (this.musicMode === 'menu') this._menuStep(this.step, this.nextTime);
+        if (this.musicMode === 'menu' && this.procedural) this._menuStep(this.step, this.nextTime);
       }
       this.step++; this.nextTime += this.musicMode === 'menu' ? 0.25 : spb;
     }
@@ -287,6 +331,7 @@ export class Audio {
   fanfare(win) {
     if (!this.ctx || !this.loaded) return;
     const t = this.ctx.currentTime + 0.05;
+    if (win && this.tracks?.victory) { this.musicMode = 'victory'; this.playTrack('victory', { loop: false, fade: 0.2, gain: 0.9 }); this.play('crash', t, { gain: 0.6, dest: this.sfx, verb: 0.5 }); return; }
     if (win) {
       this.play('crash', t, { gain: 0.6, dest: this.music, verb: 0.5 }); this.play('timp_3', t, { gain: 1, dest: this.music });
       [['D3', 0], ['Fs3', 0.25], ['A3', 0.5], ['D4', 0.75]].forEach(([n, d]) => this.note('hrn', n, t + d, { gain: 0.5, verb: 0.5, dur: 2.6 - d }));
@@ -314,16 +359,16 @@ export class Audio {
         if (has) { this.note('bell', opts.big ? 'D4' : 'G4', t, { gain: (opts.big ? 0.9 : 0.6) * v, verb: 0.7, dest: d }); this.play('bellhit' + R(3), t, { gain: 0.5 * v, rate: opts.big ? 0.6 : 0.8, verb: 0.4 }); if (opts.big) this.play('gong', t, { gain: 0.6 * v, verb: 0.5 }); }
         this._sub(t, opts.big ? 70 : 90, 40, 0.6, 0.35 * v);
         break;
-      case 'boom': if (has) { this.play('boom' + R(2), t, { gain: 0.9 }); this.play('timp_2', t, { gain: 0.8 }); } this._sub(t, 90, 30, 0.6, 0.6); break;
+      case 'boom': if (has) { this.play('expl' + (1 + R(2)), t, { gain: 0.85 }); this.play('timp_2', t, { gain: 0.7 }); } this._sub(t, 90, 30, 0.6, 0.6); break;
       case 'sweep': this._noise(t, 0.55, 0.32, d, { bp: 500, sweep: 2600, q: 0.8 }); if (has) this.play('metal' + R(3), t + 0.05, { gain: 0.5, rate: 0.7 }); break;
-      case 'impact': if (has) { this.play('crunch' + R(2), t, { gain: 0.6 }); this.play('rock0', t, { gain: 0.5 }); } this._sub(t, 120, 40, 0.3, 0.4); break;
-      case 'hit': if (has) { this.play('punch' + R(3), t, { gain: 0.8 }); this.play('plate' + R(3), t, { gain: 0.35, rate: 0.9 + Math.random() * 0.2 }); } else this._noise(t, 0.12, 0.35, d, { bp: 500 }); break;
+      case 'impact': if (has) { this.play('blast' + (1 + R(2)), t, { gain: 0.6 }); this.play('rock0', t, { gain: 0.35 }); } this._sub(t, 120, 40, 0.3, 0.4); break;
+      case 'hit': if (has) { this.play(Math.random() < 0.5 ? 'hitA' : 'hitB', t, { gain: 0.75 }); this.play('punch' + R(3), t, { gain: 0.45 }); } else this._noise(t, 0.12, 0.35, d, { bp: 500 }); break;
       case 'ko': if (has) { this.play('crunch0', t, { gain: 0.7 }); this.play('jingles_steel_9', t + 0.1, { gain: 0.45, rate: 0.8 }); } this._osc('sawtooth', 160, t, 0.6, 0.06, d); break;
       case 'revive': if (has) this.play('lbcharge', t, { gain: 0.5, verb: 0.4 }); [64, 67, 71, 76].forEach((n, i) => this.note('vns', n + 12, t + i * 0.06, { gain: 0.18, verb: 0.5, dest: d })); break;
       case 'call': if (has) { this.play('ping', t, { gain: 0.7 }); this.play('bong', t + 0.05, { gain: 0.35 }); } else this._osc('sine', 988, t, 0.12, 0.14, d); break;
       case 'ping': if (has) this.play('tick', t, { gain: 0.8 }); else this._osc('sine', 1568, t, 0.15, 0.08, d); break;
       case 'click': if (has) this.play('ui_click', t, { gain: 0.6 }); break;
-      case 'heal': if (has) this.play('ward', t, { gain: 0.35, rate: 1.4 }); [76, 79, 84].forEach((n, i) => this.note('vns', n, t + i * 0.05, { gain: 0.12, verb: 0.5, dest: d })); break;
+      case 'heal': if (has) this.play('cure' + (R(2) ? 1 : 3), t, { gain: 0.55, verb: 0.3 }); [76, 79, 84].forEach((n, i) => this.note('vns', n, t + i * 0.05, { gain: 0.12, verb: 0.5, dest: d })); break;
       case 'tick': if (has) this.play('tick', t, { gain: 0.6 }); this.note('bell', 'A6', t, { gain: 0.15, dest: d }); break;
       case 'hover': if (has) this.play('ui_hover', t, { gain: 0.25 }); break;
       case 'ok': if (has) this.play('ui_ok', t, { gain: 0.6 }); break;
@@ -331,20 +376,26 @@ export class Audio {
       case 'err': if (has) this.play('ui_err', t, { gain: 0.5 }); break;
       case 'roll': if (has) { this.play('cloth', t, { gain: 0.6 }); this.play('step' + R(3), t + 0.12, { gain: 0.5 }); } else this._noise(t, 0.2, 0.18, d, { bp: 1400 }); break;
       case 'step': if (has) this.play('step' + R(3), t, { gain: 0.18 * v, rate: 0.9 + Math.random() * 0.2 }); break;
-      case 'swing': if (has) this.play(Math.random() < 0.5 ? 'slash0' : 'chop', t, { gain: 0.35 * v, rate: 0.9 + Math.random() * 0.25 }); break;
-      case 'strike': // my attack connecting with the bell; perfect = on the beat
+      case 'swing': if (has) this.play('swing' + (1 + R(6)), t, { gain: 0.45 * v, rate: 0.92 + Math.random() * 0.16 }); break;
+      case 'strike': // my hit landing; perfect = crit / heavy
         if (has) {
-          this.play('metal' + R(3), t, { gain: (opts.perfect ? 0.75 : 0.4) * v, rate: opts.perfect ? 1 : 1.15 });
-          if (opts.perfect) { this.note('bell', opts.pitch ?? 'D6', t, { gain: 0.32, verb: 0.5, dest: d }); }
+          this.play(opts.magic ? 'magic' + (1 + R(2)) : opts.perfect ? 'heavy' + (1 + R(2)) : 'hitS' + (1 + R(2)), t, { gain: (opts.perfect ? 0.7 : 0.45) * v, rate: 0.95 + Math.random() * 0.1 });
+          this.play('metal' + R(3), t, { gain: (opts.perfect ? 0.4 : 0.18) * v, rate: 1.2 });
+          if (opts.perfect) this.note('bell', 'D6', t, { gain: 0.18, verb: 0.5, dest: d });
         }
         break;
       case 'miss': if (has) this.play('slash0', t, { gain: 0.25, rate: 1.3 }); break;
-      case 'ward': if (has) this.play('ward', t, { gain: 0.6, verb: 0.4 }); [72, 76, 79].forEach((n, i) => this._osc('sine', 440 * Math.pow(2, (n - 69) / 12), t + i * 0.04, 0.5, 0.04, d, { verb: 0.5 })); break;
-      case 'cover': if (has) { this.play('shield', t, { gain: 0.6 }); this.play('metal1', t, { gain: 0.5, rate: 0.6 }); } break;
-      case 'spawn': if (has) { this.play('spawn', t, { gain: 0.6 }); this.play('rock0', t, { gain: 0.4 }); this.play('creak', t + 0.2, { gain: 0.4 }); } break;
-      case 'shatter': if (has) { this.play('glass0', t, { gain: 0.9 }); this.play('glass1', t + 0.12, { gain: 0.7 }); this.play('gong', t, { gain: 0.9, verb: 0.6 }); this.play('boom1', t, { gain: 0.8 }); } this._sub(t, 80, 25, 1.2, 0.5); break;
+      case 'ward': if (has) { this.play('magic3', t, { gain: 0.6, verb: 0.4 }); this.play('ward', t, { gain: 0.3 }); } [72, 76, 79].forEach((n, i) => this._osc('sine', 440 * Math.pow(2, (n - 69) / 12), t + i * 0.04, 0.5, 0.04, d, { verb: 0.5 })); break;
+      case 'cover': if (has) { this.play('block' + (1 + R(4)), t, { gain: 0.8 }); this.play('clash' + (1 + R(3)), t, { gain: 0.4 }); } break;
+      case 'roar': if (has) this.play('roar', t, { gain: 0.9 * v, rate: opts.rate ?? 0.85, verb: 0.4 }); break;
+      case 'summon': if (has) this.play('summon', t, { gain: 0.7, verb: 0.3 }); break;
+      case 'skdie': if (has) this.play('skdie', t, { gain: 0.6, rate: 0.9 + Math.random() * 0.2 }); break;
+      case 'skhurt': if (has) this.play('skhurt' + (1 + R(2)), t, { gain: 0.4, rate: 0.9 + Math.random() * 0.3 }); break;
+      case 'raise': if (has) { this.play('restore', t, { gain: 0.7, verb: 0.5 }); this.play('cure5', t, { gain: 0.5 }); } break;
+      case 'spawn': if (has) { this.play('summon', t, { gain: 0.7, verb: 0.3 }); this.play('rock0', t, { gain: 0.4 }); } break;
+      case 'shatter': if (has) { this.play('roar', t + 0.25, { gain: 0.8, rate: 0.75, verb: 0.5 }); this.play('chunky', t, { gain: 0.7 }); this.play('glass0', t, { gain: 0.9 }); this.play('glass1', t + 0.12, { gain: 0.7 }); this.play('gong', t, { gain: 0.9, verb: 0.6 }); this.play('boom1', t, { gain: 0.8 }); } this._sub(t, 80, 25, 1.2, 0.5); break;
       case 'lbready': if (has) this.play('lbfull', t, { gain: 0.55, verb: 0.3 }); break;
-      case 'lb': if (has) { this.play('crash', t, { gain: 0.7, verb: 0.5 }); this.play('timp_3', t, { gain: 1 }); this.play('lbfull', t, { gain: 0.6, rate: 0.8, verb: 0.5 }); ['D4', 'A4', 'D5'].forEach((n) => this.note('hrn', n, t, { gain: 0.35, dur: 1.6, verb: 0.6, dest: d })); } break;
+      case 'lb': if (has) { this.play('chunky', t, { gain: 0.8 }); this.play('magic4', t, { gain: 0.6, verb: 0.5 }); this.play('crash', t, { gain: 0.7, verb: 0.5 }); this.play('timp_3', t, { gain: 1 }); this.play('lbfull', t, { gain: 0.6, rate: 0.8, verb: 0.5 }); ['D4', 'A4', 'D5'].forEach((n) => this.note('hrn', n, t, { gain: 0.35, dur: 1.6, verb: 0.6, dest: d })); } break;
       case 'perfect': if (has) this.play('jingles_steel_0', t, { gain: 0.5 }); break;
       case 'count': if (has) this.play(opts.n === 0 ? 'vo_go' : 'vo_' + opts.n, t, { gain: 0.9 }); if (has) this.play('timp_' + (opts.n === 0 ? 3 : 5), t, { gain: opts.n === 0 ? 0.9 : 0.5 }); break;
       case 'ready': if (has) this.play('vo_ready', t, { gain: 0.8 }); break;

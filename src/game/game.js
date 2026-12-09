@@ -6,7 +6,7 @@
 // 4-slot kit (a global-cooldown weaponskill plus cooldowns), a Second Wind, and a class
 // Limit Break that spends the shared party gauge.
 import * as THREE from 'three';
-import { ARENA_R, BOSS_R, CLASSES, GCD, MOVE_SPEED, ROLL_DIST, ROLL_TIME, ROLL_CD, ENRAGE_AT, DMG, DIFFS, SECOND_WIND, LB_RATE, LB_DPS } from '../config.js';
+import { ARENA_R, BOSS_R, CLASSES, GCD, MOVE_SPEED, ROLL_DIST, ROLL_TIME, ROLL_CD, ENRAGE_AT, DMG, DIFFS, SECOND_WIND, LB_RATE, LB_DPS, ANIM } from '../config.js';
 import { buildSchedule, resolveMech, addPosition, bossMaxHp, solveSpot, steer, assignTowers, withOwners, TEAM_LEAD, MECH_NAMES, mechName, towerExclude } from '../sim/fight.js';
 import { Boss } from './boss.js';
 import { Telegraphs } from './telegraphs.js';
@@ -130,7 +130,7 @@ export class Game {
   _countdown() {
     for (const n of [3, 2, 1, 0]) {
       const key = 'cd' + n;
-      if (!this.announced.has(key) && this.t >= -n - 0.02 && this.t < -n + 0.5) { this.announced.add(key); audio.sfxAt('count', { n }); if (n === 0) this.ui.flashWord('PULL!'); }
+      if (!this.announced.has(key) && this.t >= -n - 0.02 && this.t < -n + 0.5) { this.announced.add(key); audio.sfxAt('count', { n }); if (n === 0) { this.ui.flashWord('PULL!'); audio.sfxAt('roar', { rate: 0.9 }); this.boss.play('summon', this.t, { dur: 1.6 }); } }
     }
     if (!this.announced.has('line-pull') && this.t >= -3.6) { this.announced.add('line-pull'); this.ui.bossLine(BOSS_LINES.pull); }
   }
@@ -186,7 +186,7 @@ export class Game {
     return null;
   }
   _dmgMul(i) { const s = this.st[i]; return (s.furyUntil > this.t ? 1.3 : 1); }
-  _hit(i, pot, { big = false, quiet = false } = {}) {
+  _hit(i, pot, { big = false, quiet = false, anim = null } = {}) {
     const s = this.st[i], def = this.def(i), tg = this._target(i);
     if (!tg) return false;
     const crit = Math.random() < 0.12;
@@ -195,11 +195,11 @@ export class Game {
     if (tg.add) s.ad[tg.add.id] = (s.ad[tg.add.id] || 0) + dmg * 1.6;
     else s.dm += dmg;
     s.lb += dmg * LB_RATE.perDamage;
-    s.ak++;
+    s.ak++; s.an = anim;
     if (i === this.me && !quiet) {
       const p = tg.add ? tg.add.p : { x: s.x * 0.42, z: s.z * 0.42 };
       this.fx.number(p.x, tg.add ? 2.4 : 3.6, p.z, `${Math.round(dmg)}${crit ? '!' : ''}`, crit ? '#ffd04d' : '#ffffff', crit || big ? 1.1 : 0.75);
-      audio.sfxAt('strike', { perfect: crit || big });
+      audio.sfxAt('strike', { perfect: crit || big, magic: this.members[i].cls === 'medic' });
       if (big) { this.freeze = Math.max(this.freeze, 0.05); this.world.addTrauma(0.15); }
     }
     return true;
@@ -216,18 +216,18 @@ export class Game {
     switch (sk.id) {
       case 'combo': {
         if (this.t - s.comboT > 6) s.combo = 0;
-        ok = this._hit(i, sk.combo[s.combo], { big: s.combo === 2 });
+        ok = this._hit(i, sk.combo[s.combo], { big: s.combo === 2, anim: ANIM[m.cls].combo[s.combo] });
         if (ok) { s.combo = (s.combo + 1) % 3; s.comboT = this.t; }
         break;
       }
-      case 'bolt': case 'shot': ok = this._hit(i, sk.pot); break;
-      case 'rend': case 'snipe': ok = this._hit(i, sk.pot, { big: true }); if (ok && i === this.me) audio.sfxAt('impact'); break;
+      case 'bolt': case 'shot': ok = this._hit(i, sk.pot, { anim: ANIM[m.cls][sk.id] }); break;
+      case 'rend': case 'snipe': ok = this._hit(i, sk.pot, { big: true, anim: ANIM[m.cls][sk.id] }); if (ok && i === this.me) audio.sfxAt('impact'); break;
       case 'mend': {
         let best = -1, bf = 0.999;
         for (let j = 0; j < this.n; j++) { const o = this.st[j]; if (o.down || dist(o.x, o.z, s.x, s.z) > 14) continue; const f = o.hp / o.maxHp; if (f < bf) { bf = f; best = j; } }
         if (best < 0) { ok = false; if (i === this.me) this.ui.toast('Everyone in range is at full health', 'warn'); break; }
         this._heal(i, best, sk.heal);
-        h.play('Spellcasting', { once: true, lock: 0.5 });
+        h.play(ANIM.medic.mend, { once: true, lock: 0.6 });
         break;
       }
       case 'ward':
@@ -240,11 +240,12 @@ export class Game {
         for (let j = 0; j < this.n; j++) { const o = this.st[j]; if (!o.down || j === i) continue; const d = dist(o.x, o.z, s.x, s.z); if (d < bd) { bd = d; best = j; } }
         if (best < 0) { ok = false; if (i === this.me) this.ui.toast('Nobody to raise within 12 m', 'warn'); break; }
         if (this.owns(best)) this._raise(best, 0.5); else this._ev(i, { k: 'raise', tgt: best });
-        h.play('Spellcasting', { once: true, lock: 0.7 }); this.fx.pillar(this.st[best].x, this.st[best].z, 0xfff4d6);
+        audio.sfxAt('raise');
+        h.play(ANIM.medic.raise, { once: true, lock: 0.9 }); this.fx.pillar(this.st[best].x, this.st[best].z, 0xfff4d6);
         break;
       }
       case 'cover': s.coverUntil = this.t + 4; h.play('Block', { once: true, lock: 0.6 }); audio.sfxAt('cover'); this.fx.shockwave(s.x, s.z, 0.5, 3.6, 0.5, 0x4da3ff); break;
-      case 'rampart': s.rampUntil = this.t + 8; h.play('Block', { once: true, lock: 0.5 }); audio.sfxAt('cover'); break;
+      case 'rampart': s.rampUntil = this.t + 8; h.play(ANIM.guard.rampart, { once: true, lock: 0.6 }); audio.sfxAt('cover'); break;
       case 'rally':
         s.rallyUntil = this.t + 10;
         s.rallyFor = this.members.map((_, j) => j).filter((j) => dist(this.st[j].x, this.st[j].z, s.x, s.z) < 8 && this.alive(j));
@@ -256,7 +257,7 @@ export class Game {
         break;
       }
       case 'fury': s.furyUntil = this.t + 12; h.play('Cheer', { once: true, lock: 0.5 }); audio.sfxAt('lbready'); this.fx.shockwave(s.x, s.z, 0.3, 2, 0.5, 0xff6fb5); break;
-      case 'barrage': s.barrageUntil = this.t + 10; audio.sfxAt('lbready'); this.fx.shockwave(s.x, s.z, 0.3, 2, 0.5, 0x5ee0ff); break;
+      case 'barrage': s.barrageUntil = this.t + 10; h.play(ANIM.ranger.barrage, { once: true, lock: 0.6 }); audio.sfxAt('lbready'); this.fx.shockwave(s.x, s.z, 0.3, 2, 0.5, 0x5ee0ff); break;
       case 'volley': {
         let any = false;
         for (const [id, a] of this.adds) {
@@ -264,8 +265,8 @@ export class Game {
           const p = addPosition(a.add, a.spawnT, this.t);
           if (dist(p.x, p.z, s.x, s.z) < 10) { s.ad[id] = (s.ad[id] || 0) + 45; any = true; this.fx.projectile(V3(s.x, s.z, 1.2), V3(p.x, p.z, 1), 0x5ee0ff); }
         }
-        this._hit(i, 1.2, { quiet: !any });
-        h.play('1H_Ranged_Shoot', { once: true, lock: 0.5 }); audio.sfxAt('swing');
+        this._hit(i, 1.2, { quiet: !any, anim: ANIM.ranger.volley });
+        audio.sfxAt('swing');
         break;
       }
       default: break;
@@ -290,6 +291,7 @@ export class Game {
     const s = this.st[i];
     if (s.down || this.t < 0 || s.swAt > this.t) return false;
     s.swAt = this.t + SECOND_WIND.cd;
+    this.heroes[i].play('Use_Item', { once: true, lock: 0.6 });
     const amt = Math.round(s.maxHp * SECOND_WIND.heal);
     s.hp = Math.min(s.maxHp, s.hp + amt);
     if (i === this.me) { audio.sfxAt('heal'); this.fx.number(s.x, 2.6, s.z, `+${amt}`, '#7dffc4', 0.9); }
@@ -307,6 +309,7 @@ export class Game {
   }
   _lbEffect(i, cls, at) {
     const def = CLASSES[cls];
+    this.heroes[i]?.play(ANIM[cls].lb, { once: true, lock: 1.2 });
     this.ui.flashWord(def.lb.name.toUpperCase(), 'gold');
     this.ui.toast(`${this.members[i].name}: ${def.lb.name}!`, 'good');
     audio.sfxAt('lb'); this.world.addTrauma(0.6); this.world.fovPunch(0.05); this.freeze = Math.max(this.freeze, 0.12);
@@ -459,7 +462,7 @@ export class Game {
     if (this.boss.charge > 0 && !this.groups.some((g) => g.t > t && g.t - t < 2)) this.boss.charge = Math.max(0, this.boss.charge - 0.05);
     if (t > this.enrageAt - 25 && !this.announced.has('enrage')) {
       this.announced.add('enrage'); this.ui.bossLine(BOSS_LINES.enrage); this.ui.flashWord('25 SECONDS', 'red');
-      audio.setLayer(2); audio.sfxAt('vo', { line: 'hurry_up' }); this.boss.enraged = true;
+      audio.setLayer(2); audio.sfxAt('roar', { rate: 0.7 }); this.boss.enraged = true; this.world.addTrauma(0.5);
     }
   }
 
@@ -542,7 +545,7 @@ export class Game {
     if (serious) { s.hits++; if (m && m.kind !== 'enrage') s.vuln = this.t + 12; }
     s.hp -= amount; s.taken += amount;
     s.lastHitBy = reason;
-    this.heroes[i].hit();
+    this.heroes[i].hit(s.rampUntil > this.t);
     this.fx.number(s.x, 2.5, s.z, `-${amount}`, i === this.me ? 'me' : 'ally');
     if (i === this.me) {
       audio.sfxAt('hit'); this.ui.hurt(amount, reason);
@@ -584,7 +587,7 @@ export class Game {
       if (a.dead || a.arrived) continue;
       const p = addPosition(a.add, a.spawnT, this.t);
       const hp = a.add.hp - this.addDamage(id);
-      if (hp <= 0) { a.dead = true; a.ent.die(); audio.sfxAt('impact'); this.fx.dust(p.x, p.z, 8, 0xe8e2d6); continue; }
+      if (hp <= 0) { a.dead = true; a.ent.die(); audio.sfxAt('skdie'); this.fx.dust(p.x, p.z, 8, 0xe8e2d6); continue; }
       if (p.k >= 1) {
         a.arrived = true; a.ent.die();
         this.enrageAt -= 10;
@@ -645,7 +648,7 @@ export class Game {
   _pack(i) {
     const b = this.st[i], R = (v) => Math.round(v * 100) / 100;
     return {
-      s: [R(b.x), R(b.z), R(b.rot), b.moving ? 1 : 0, b.down ? 1 : 0, Math.round(b.hp), b.ak],
+      s: [R(b.x), R(b.z), R(b.rot), b.moving ? 1 : 0, b.down ? 1 : 0, Math.round(b.hp), b.ak], an: b.an || null,
       dm: Math.round(b.dm), ad: this._roundAd(b.ad), cv: R(b.coverUntil), wd: [R(b.wardUntil), b.wardFor], rv: b.rv ? [b.rv[0], R(b.rv[1])] : null,
       bf: [R(b.rampUntil), R(b.rallyUntil), b.rallyFor, R(b.furyUntil), R(b.barrageUntil)],
       st: [b.hits, b.deaths, Math.round(b.healed), Math.round(b.taken)], lb: Math.round(b.lb * 10) / 10, lu: b.lu, ev: b.ev,
@@ -682,6 +685,7 @@ export class Game {
     s.x = +x || 0; s.z = +z || 0; s.rot = +rot || 0; s.moving = !!moving; s.hp = +hp || 0;
     if (!!down !== s.down) { s.down = !!down; this.heroes[i].setDown(s.down); if (s.down) { audio.sfxAt('ko'); this.ui.toast(`${this.members[i].name} is down`, 'bad'); } else audio.sfxAt('revive'); }
     if (typeof ak === 'number') s.ak = ak;
+    s.an = typeof pr.an === 'string' ? pr.an : null;
     s.dm = +pr.dm || 0;
     s.coverUntil = +pr.cv || -1;
     if (Array.isArray(pr.wd)) { s.wardUntil = +pr.wd[0] || -1; s.wardFor = Array.isArray(pr.wd[1]) ? pr.wd[1] : []; }
@@ -705,6 +709,7 @@ export class Game {
     const s = this.st[i];
     const col = { ward: 0x7dffc4, cover: 0x4da3ff, rally: 0x4da3ff, rampart: 0x4da3ff, fury: 0xff6fb5, barrage: 0x5ee0ff, raise: 0xfff4d6 }[id];
     if (col) this.fx.shockwave(s.x, s.z, 0.4, id === 'rally' ? 8 : id === 'ward' ? 6 : 3, 0.5, col);
+    const an = ANIM[this.members[i].cls]?.[id]; if (an) this.heroes[i].play(an, { once: true, lock: 0.6 });
   }
 
   // ---------- visuals ----------
@@ -721,12 +726,12 @@ export class Game {
         const def = this.def(i);
         const add = this._nearestAdd(s, def.range + 0.6);
         const tp = add ? V3(add.p.x, add.p.z, 1) : V3(s.x * 0.45, s.z * 0.45, 2.2);
-        h.attack(tp);
+        h.attack(tp, s.an);
         const col = new THREE.Color(def.color).getHex();
         if (def.range > 5) this.fx.projectile(V3(s.x, s.z, 1.2), tp, col);
         else this.fx.slash(tp, col);
         if (!add) { this.boss.hurt = Math.max(this.boss.hurt, 0.3); if (i === this.me) this.boss.squash = Math.max(this.boss.squash, 0.5); }
-        else this.adds.get(add.id)?.ent.flash?.();
+        else { this.adds.get(add.id)?.ent.flash?.(); if (i === this.me && Math.random() < 0.4) audio.sfxAt('skhurt'); }
         if (i === this.me) audio.sfxAt('swing', { vol: 0.6 });
       }
       h.bubble.visible = this.st.some((w) => w.wardUntil >= t && w.wardFor.includes(i) && !s.absorbUsed.has(`${this.st.indexOf(w)}:${w.wardUntil}`));

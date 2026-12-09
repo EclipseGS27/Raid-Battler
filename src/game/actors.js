@@ -112,11 +112,11 @@ export class Hero {
     if (lock) this.lockAnim = lock;
   }
 
-  attack(targetPos) {
-    if (this.down || this.lockAnim > 0) return;
+  attack(targetPos, anim = null) {
+    if (this.down || (this.lockAnim > 0.25 && !anim)) return;
     const def = CLASSES[this.cls];
     this.targetRot = Math.atan2(targetPos.x - this.pos.x, targetPos.z - this.pos.z);
-    this.play(def.attack, { once: true, lock: 0.55, fade: 0.08 });
+    this.play(anim && this.clips[anim] ? anim : def.attack, { once: true, lock: 0.5, fade: 0.06 });
   }
 
   setDown(down) {
@@ -126,7 +126,7 @@ export class Hero {
     else this.play('Lie_StandUp', { once: true, lock: 0.9 });
   }
 
-  hit() { this.flash = 1; if (!this.down && this.lockAnim <= 0) this.play('Hit_A', { once: true, lock: 0.35, fade: 0.05 }); }
+  hit(blocking = false) { this.flash = 1; if (!this.down && this.lockAnim <= 0) this.play(blocking && this.clips.Block_Hit ? 'Block_Hit' : Math.random() < 0.5 ? 'Hit_A' : 'Hit_B', { once: true, lock: 0.35, fade: 0.05 }); }
   cheer() { if (!this.down) this.play('Cheer', { fade: 0.2 }); }
 
   // local = driven directly; remote = smoothed towards target
@@ -166,10 +166,10 @@ export class Add {
   constructor(scene, add) {
     this.scene = scene;
     this.add = add;
-    const s = makeSkeleton();
+    const s = makeSkeleton(add.kind);
     this.group = new THREE.Group();
     this.model = s?.root ?? new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.4, 0.6), new THREE.MeshStandardMaterial({ color: 0xddd6c8 }));
-    this.model.scale.setScalar(0.85);
+    this.model.scale.setScalar(add.kind === 'skeleton_warrior' ? 1.05 : 0.85);
     this.mixer = s?.mixer; this.clips = s?.clips ?? {};
     this.group.add(this.model);
     const rg = new THREE.RingGeometry(0.5, 0.66, 28); rg.rotateX(-Math.PI / 2);
@@ -188,7 +188,7 @@ export class Add {
     this.state = 'spawn';
     this.dead = false;
     this.deadT = 0;
-    this.playClip('Spawn_Ground_Skeletons', true);
+    this.playClip(add.kind === 'skeleton_warrior' && this.clips.Skeletons_Awaken_Floor ? 'Skeletons_Awaken_Floor' : 'Spawn_Ground_Skeletons', true);
   }
 
   playClip(name, once = false) {

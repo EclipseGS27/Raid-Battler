@@ -42,7 +42,7 @@ function genAdds(R, n, seedT) {
   const adds = [];
   for (let i = 0; i < count; i++) {
     const a = base + (i * TAU) / count + R.range(-0.3, 0.3);
-    adds.push({ id: `a${Math.round(seedT * 10)}_${i}`, x: Math.cos(a) * 10.3, z: Math.sin(a) * 10.3, hp: 35 + 12 * n, walk: 15 });
+    adds.push({ id: `a${Math.round(seedT * 10)}_${i}`, x: Math.cos(a) * 10.3, z: Math.sin(a) * 10.3, hp: 35 + 12 * n, walk: 15, kind: seedT > 100 && i === 0 ? 'skeleton_warrior' : 'skeleton' });
   }
   return { kind: 'adds', adds };
 }

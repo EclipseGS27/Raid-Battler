@@ -47,6 +47,7 @@ ui.renderNow = () => world?.render();
     console.info('models loaded: ' + window.__modelsLoaded);
     return;
   }
+  world.dress();
   menuBoss = new Boss(world.scene, world);
   ui.show('title');
   audio.setMuted(prefs.muted);
@@ -286,7 +287,7 @@ function frame(now) {
     // menu: slow orbit around the idle boss
     const t = now / 1000;
     world.camTarget.set(0, 0, 0);
-    world.camera.position.set(Math.sin(t * 0.08) * 17, 9 + Math.sin(t * 0.2), Math.cos(t * 0.08) * 17);
+    world.camera.position.set(Math.sin(t * 0.08) * 15, 7.5 + Math.sin(t * 0.2), Math.cos(t * 0.08) * 15);
     world.camera.lookAt(0, 2.2, 0);
     menuBoss?.update(dt, t, null);
     for (const tl of world.torches) tl.light.intensity = tl.base * (0.85 + 0.15 * Math.sin(t * 9 + tl.phase));

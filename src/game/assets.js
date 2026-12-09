@@ -6,7 +6,8 @@ import { CLASSES } from '../config.js';
 const BASE = './models/';
 const HEROES = ['knight', 'mage', 'barbarian', 'rogue'];
 const PROPS = ['pillar_decorated', 'column', 'torch_lit', 'torch_mounted', 'banner_patternA_red', 'banner_patternB_yellow', 'barrel_large',
-  'crates_stacked', 'rubble_large', 'rubble_half', 'candle_triple', 'chest_gold', 'barrier_column', 'sword_shield_broken', 'coin_stack_large', 'keg_decorated'];
+  'crates_stacked', 'rubble_large', 'rubble_half', 'candle_triple', 'chest_gold', 'barrier_column', 'sword_shield_broken', 'coin_stack_large', 'keg_decorated',
+  'wall_arched', 'wall_archedwindow_open', 'wall_pillar', 'wall_broken', 'wall_cracked', 'stairs_wide', 'banner_shield_red', 'banner_triple_red', 'banner_thin_yellow', 'floor_foundation_allsides'];
 const ACCESSORIES = {
   knight: ['1H_Sword_Offhand', 'Badge_Shield', 'Rectangle_Shield', 'Round_Shield', 'Spike_Shield', '1H_Sword', '2H_Sword', 'Knight_Helmet', 'Knight_Cape'],
   mage: ['Spellbook', 'Spellbook_open', '1H_Wand', '2H_Staff', 'Mage_Hat', 'Mage_Cape'],
@@ -18,7 +19,7 @@ const store = { gltf: {}, ready: false };
 
 export async function loadAssets(onProgress) {
   const loader = new GLTFLoader();
-  const files = [...HEROES, 'skeleton', ...PROPS.map((p) => 'prop_' + p)];
+  const files = [...HEROES, 'skeleton', 'skeleton_warrior', ...PROPS.map((p) => 'prop_' + p)];
   let done = 0;
   await Promise.all(files.map(async (f) => {
     try {
@@ -65,8 +66,8 @@ export function makeHero(cls) {
   return { root, mixer, clips };
 }
 
-export function makeSkeleton() {
-  const g = store.gltf.skeleton;
+export function makeSkeleton(kind = 'skeleton') {
+  const g = store.gltf[kind] ?? store.gltf.skeleton;
   if (!g) return null;
   const root = prepare(SkeletonUtils.clone(g.scene));
   const mixer = new THREE.AnimationMixer(root);
@@ -79,4 +80,23 @@ export function makeProp(name) {
   const g = store.gltf['prop_' + name];
   if (!g) return new THREE.Group();
   return prepare(g.scene.clone(true));
+}
+
+// Many copies of one prop as InstancedMesh (one draw call per sub-mesh). mats: THREE.Matrix4[]
+export function makeInstanced(name, mats, { shadows = false } = {}) {
+  const g = store.gltf['prop_' + name];
+  const out = new THREE.Group();
+  if (!g || !mats.length) return out;
+  g.scene.updateMatrixWorld(true);
+  g.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const im = new THREE.InstancedMesh(o.geometry, o.material, mats.length);
+    const local = o.matrixWorld.clone(), m = new THREE.Matrix4();
+    mats.forEach((M, k) => im.setMatrixAt(k, m.multiplyMatrices(M, local)));
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = shadows; im.receiveShadow = true;
+    im.computeBoundingSphere();
+    out.add(im);
+  });
+  return out;
 }

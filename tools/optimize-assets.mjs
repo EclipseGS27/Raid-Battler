@@ -13,10 +13,16 @@ const OUT = path.resolve('public/models');
 fs.mkdirSync(OUT, { recursive: true });
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
 
-const HERO_ANIMS = ['Idle', 'Running_A', 'Walking_A', 'Death_A', 'Death_A_Pose', 'Hit_A', 'Cheer', 'Dodge_Forward',
-  'Spellcasting', 'Spellcast_Shoot', '1H_Melee_Attack_Chop', '2H_Melee_Attack_Chop', '1H_Ranged_Shoot', 'Block',
-  'Lie_StandUp', 'Interact', '2H_Melee_Idle', 'Jump_Full_Short'];
-const SKEL_ANIMS = ['Walking_D_Skeletons', 'Spawn_Ground_Skeletons', 'Death_C_Skeletons', 'Idle', 'Hit_A', 'Taunt'];
+// every class shares these; each class adds the moves its kit uses
+const COMMON = ['Idle', 'Running_A', 'Death_A', 'Death_A_Pose', 'Hit_A', 'Hit_B', 'Cheer', 'Dodge_Forward', 'Dodge_Backward', 'Dodge_Left', 'Dodge_Right',
+  'Lie_StandUp', 'Interact', 'Use_Item', 'Jump_Full_Short'];
+const CLASS_ANIMS = {
+  Knight: ['1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Stab', 'Block', 'Blocking', 'Block_Hit', 'Block_Attack'],
+  Barbarian: ['2H_Melee_Idle', '2H_Melee_Attack_Chop', '2H_Melee_Attack_Slice', '2H_Melee_Attack_Spin', '2H_Melee_Attack_Stab', '2H_Melee_Attack_Spinning', 'Jump_Full_Long'],
+  Mage: ['Spellcasting', 'Spellcast_Shoot', 'Spellcast_Raise', 'Spellcast_Long', '2H_Melee_Attack_Stab'],
+  Rogue: ['1H_Ranged_Shoot', '1H_Ranged_Shooting', '1H_Ranged_Aiming', 'Throw', 'Dualwield_Melee_Attack_Stab'],
+};
+const SKEL_ANIMS = ['Walking_D_Skeletons', 'Spawn_Ground_Skeletons', 'Death_C_Skeletons', 'Idle', 'Hit_A', 'Taunt', '1H_Melee_Attack_Chop', 'Running_C', 'Skeletons_Awaken_Floor'];
 
 function dropStaticChannels(doc) {
   let n = 0;
@@ -44,12 +50,16 @@ async function character(src, name, keep) {
 }
 
 const ADV = SRC + '/kaykit-adv/addons/kaykit_character_pack_adventures/Characters/gltf/';
-for (const c of ['Knight', 'Mage', 'Barbarian', 'Rogue']) await character(ADV + c + '.glb', c.toLowerCase(), HERO_ANIMS);
-await character(SRC + '/KayKit-Character-Pack-Skeletons-1.0/addons/kaykit_character_pack_skeletons/Characters/gltf/Skeleton_Minion.glb', 'skeleton', SKEL_ANIMS);
+for (const c of ['Knight', 'Mage', 'Barbarian', 'Rogue']) await character(ADV + c + '.glb', c.toLowerCase(), [...COMMON, ...CLASS_ANIMS[c]]);
+const SK = SRC + '/KayKit-Character-Pack-Skeletons-1.0/addons/kaykit_character_pack_skeletons/Characters/gltf/';
+await character(SK + 'Skeleton_Minion.glb', 'skeleton', SKEL_ANIMS);
+await character(SK + 'Skeleton_Warrior.glb', 'skeleton_warrior', SKEL_ANIMS);
 
 // props
 const PROPS = ['pillar_decorated', 'column', 'torch_lit', 'torch_mounted', 'banner_patternA_red', 'banner_patternB_yellow', 'barrel_large', 'crates_stacked',
-  'rubble_large', 'rubble_half', 'candle_triple', 'chest_gold', 'barrier_column', 'sword_shield_broken', 'coin_stack_large', 'keg_decorated'];
+  'rubble_large', 'rubble_half', 'candle_triple', 'chest_gold', 'barrier_column', 'sword_shield_broken', 'coin_stack_large', 'keg_decorated',
+  'wall_arched', 'wall_archedwindow_open', 'wall_pillar', 'wall_broken', 'wall_cracked', 'stairs_wide', 'banner_shield_red', 'banner_triple_red', 'banner_thin_yellow',
+  'floor_foundation_allsides'];
 const findFile = (dir, base) => {
   for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, f.name);

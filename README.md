@@ -54,6 +54,12 @@ all clients agree without a server. The Caller's calls (and tower assignments) t
 ## QA
 Persona playtest reports (FFXIV raider, casual party group, game-feel critic, second pass) are in `qa/`.
 
+## Assets
+All third-party assets are CC0 (public domain). See `assets-src/audio/CREDITS.md` for the music and sound list.
+- Characters, skeletons, dungeon walls and props: KayKit (Kay Lousberg), from the KayKit-Game-Assets GitHub repos.
+- Music: five orchestral tracks from OpenGameArt (CC0), via the zuujis-cc0 GitHub mirrors.
+- Sound: Kenney packs, OpenGameArt CC0 packs, VSCO 2 CE orchestra samples.
+
 ## Credits
 Characters, skeletons and dungeon props: KayKit by Kay Lousberg, CC0 (`public/models/LICENSE-KayKit.txt`).
 Orchestra samples: VSCO 2 Community Edition (CC0). Sound effects and announcer: Kenney (CC0). Boss, arena, effects and the score: original, made in code for this project.

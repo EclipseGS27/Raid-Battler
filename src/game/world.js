@@ -1,7 +1,7 @@
 // Scene, camera, lights and the Belfry arena.
 import * as THREE from 'three';
 import { ARENA_R, WAYMARKS, WAYMARK_R } from '../config.js';
-import { makeProp } from './assets.js';
+import { makeProp, makeInstanced } from './assets.js';
 import { makeLabel } from './fx.js';
 
 export class World {
@@ -32,7 +32,6 @@ export class World {
     this._lights();
     this._sky();
     this._arena();
-    this._dressing();
     this._motes();
     this._waymarks();
     this.resize();
@@ -169,9 +168,47 @@ export class World {
     below.rotation.x = -Math.PI / 2; below.position.y = -6;
     this.scene.add(below);
     // outer walkway ring for dressing
-    const walk = new THREE.Mesh(new THREE.RingGeometry(ARENA_R + 1.2, ARENA_R + 5.5, 64), new THREE.MeshStandardMaterial({ color: 0x4b4155, roughness: 1 }));
+    const walk = new THREE.Mesh(new THREE.RingGeometry(ARENA_R + 1.2, ARENA_R + 8.5, 64), new THREE.MeshStandardMaterial({ color: 0x4b4155, roughness: 1 }));
     walk.rotation.x = -Math.PI / 2; walk.position.y = -0.35; walk.receiveShadow = true;
     this.scene.add(walk);
+  }
+
+  // called once the models have loaded
+  dress() {
+    if (this.dressed) return;
+    this.dressed = true;
+    this._dressing();
+    this._walls();
+  }
+
+  // a ring of KayKit dungeon walls around the walkway, as instanced meshes (few draw calls)
+  _walls() {
+    const RW = ARENA_R + 6.6, N = 28;
+    const sx = (2 * Math.PI * RW) / N / 4;
+    const kinds = { wall_arched: [], wall_archedwindow_open: [], wall_pillar: [], wall_broken: [], wall_cracked: [] };
+    const banners = { banner_shield_red: [], banner_triple_red: [], banner_thin_yellow: [] };
+    const torches = [];
+    const M = (x, z, rot, s = 1, y = -0.35, sxx = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot), new THREE.Vector3(sxx * s, s, s));
+    for (let k = 0; k < N; k++) {
+      const a = (k / N) * Math.PI * 2;
+      const x = Math.cos(a) * RW, z = Math.sin(a) * RW, rot = Math.atan2(-Math.cos(a), -Math.sin(a));
+      const kind = k % 7 === 3 ? 'wall_broken' : k % 7 === 5 ? 'wall_cracked' : k % 4 === 0 ? 'wall_pillar' : k % 2 ? 'wall_archedwindow_open' : 'wall_arched';
+      kinds[kind].push(M(x, z, rot, 1.25, -0.35, sx / 1.25));
+      if (kind === 'wall_arched' && k % 6 === 2) banners.banner_shield_red.push(M(x - Math.cos(a) * 0.15, z - Math.sin(a) * 0.15, rot, 1.25));
+      if (kind === 'wall_archedwindow_open' && k % 6 === 1) banners.banner_triple_red.push(M(x - Math.cos(a) * 0.15, z - Math.sin(a) * 0.15, rot, 1.25));
+      if (kind === 'wall_pillar') torches.push(M(x - Math.cos(a) * 0.9, z - Math.sin(a) * 0.9, rot, 1.4, 2.1));
+    }
+    for (const [name, mats] of Object.entries({ ...kinds, ...banners })) this.scene.add(makeInstanced(name, mats));
+    this.scene.add(makeInstanced('torch_mounted', torches));
+    // warm glow sprites on the wall torches (cheap: no extra lights)
+    const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,200,120,1)'); gr.addColorStop(0.4, 'rgba(255,140,50,.45)'); gr.addColorStop(1, 'rgba(255,120,40,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+    const glowMat = new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+    this.glows = [];
+    for (const m of torches) {
+      const p = new THREE.Vector3().setFromMatrixPosition(m);
+      const sp = new THREE.Sprite(glowMat); sp.position.set(p.x, p.y + 1.1, p.z); sp.scale.setScalar(2.4);
+      this.scene.add(sp); this.glows.push(sp);
+    }
   }
 
   _dressing() {
@@ -278,6 +315,7 @@ export class World {
       const pulse = u.ping > 0 ? 1 + u.ping * (0.6 + 0.25 * Math.sin(t * 18)) : 1;
       u.ring.scale.setScalar(pulse); u.disc.scale.setScalar(pulse); u.disc.material.opacity = 0.18 + u.ping * 0.5;
     }
+    if (this.glows) this.glows.forEach((g, i) => g.scale.setScalar(2.2 + 0.25 * Math.sin(t * 9 + i * 1.7) * Math.sin(t * 5.1 + i)));
     if (this.motes) { this.motes.rotation.y += dt * 0.02; this.motes.position.y = Math.sin(t * 0.3) * 0.2; }
   }
 

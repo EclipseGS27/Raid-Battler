@@ -53,6 +53,13 @@ export const CLASSES = {
              ], lb: { name: 'Bellbreaker', text: 'A huge hit on the Warden' } },
 };
 export const SECOND_WIND = { cd: 60, heal: 0.3, name: 'Second Wind' };
+// which KayKit animation each move plays
+export const ANIM = {
+  guard: { combo: ['1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal'], cover: 'Block', rampart: 'Block_Attack', rally: 'Cheer', lb: 'Block' },
+  striker: { combo: ['2H_Melee_Attack_Chop', '2H_Melee_Attack_Slice', '2H_Melee_Attack_Spin'], rend: '2H_Melee_Attack_Stab', dash: 'Dodge_Forward', fury: 'Cheer', lb: '2H_Melee_Attack_Spinning' },
+  medic: { bolt: 'Spellcast_Shoot', mend: 'Spellcast_Raise', ward: 'Spellcasting', raise: 'Spellcast_Long', lb: 'Spellcast_Long' },
+  ranger: { shot: '1H_Ranged_Shoot', snipe: '1H_Ranged_Shoot', volley: 'Throw', barrage: '1H_Ranged_Shooting', lb: '1H_Ranged_Shooting' },
+};
 export const LB_RATE = { perDamage: 0.012, clean: 1.2 };  // gauge per point of damage dealt / per member per clean mechanic
 export const LB_DPS = 0.06;                                 // DPS Limit Break: share of boss HP
 export const CLASS_IDS = Object.keys(CLASSES);
