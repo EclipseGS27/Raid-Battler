@@ -265,6 +265,30 @@ export class Boss {
     return out;
   }
 
+  // fade the bell when it stands between the camera and your hero (the Guard's north spot sits right behind it)
+  occlude(cam, me, dt) {
+    if (!this._fadeMats) {
+      const set = new Set();
+      this.body.traverse((o) => { if (o.isMesh && o.material?.isMeshStandardMaterial) set.add(o.material); });
+      this._fadeMats = [...set]; this._fade = 1;
+    }
+    let want = 1;
+    if (me && !this.dead) {
+      const cx = cam.position.x, cz = cam.position.z, dx = me.x - cx, dz = me.z - cz, L = Math.hypot(dx, dz) || 1;
+      const along = (-cx * dx - cz * dz) / L;            // how far along the camera->hero line the bell's axis is
+      const off = Math.abs(-cx * dz + cz * dx) / L;       // how far the bell's axis is from that line
+      if (along > 0 && along < L - 0.6 && off < 3.2) want = 0.32 + 0.5 * Math.max(0, (off - 1.6) / 1.6);
+    }
+    const f = this._fade + (want - this._fade) * Math.min(1, dt * 8);
+    if (Math.abs(f - this._fade) < 1e-3 && f === this._fade) return;
+    this._fade = Math.abs(f - 1) < 0.01 ? 1 : f;
+    const on = this._fade < 1;
+    for (const m of this._fadeMats) {
+      if (m.transparent !== on) { m.transparent = on; m.needsUpdate = true; }
+      m.opacity = this._fade;
+    }
+  }
+
   update(dt, t, focus) {
     const now = performance.now() / 1000;
     this._ensureFlares();

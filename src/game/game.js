@@ -1045,6 +1045,7 @@ export class Game {
     let focus = null, best = 1e9;
     for (let i = 0; i < this.n; i++) if (!this.st[i].down) { const d = Math.hypot(this.st[i].x, this.st[i].z); if (d < best) { best = d; focus = this.st[i]; } }
     this.boss.update(dt, t, focus);
+    const meS = this.st[this.me]; this.boss.occlude(this.world.camera, meS && !meS.down ? meS : null, dt);
     if (!this.over) this.tele.update({
       t, describe: (g) => this.described(g), groups: this.groups, isCaller: true, callerLead: 0, leadScale: this.diff.lead,
       members: this.members, pos: (i) => this.st[i], alive: this.st.map((s) => !s.down), me: this.me, towerOwners: this.towerOwners, showMine: this.diffId === 'story',
