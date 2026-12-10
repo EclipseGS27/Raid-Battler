@@ -97,7 +97,7 @@ export function buildSchedule(seed, n, diff = 'normal') {
       else if (k === 'inout') { const c = genInout(R); ms.push(c); cons.inout = c.out; }
       else if (k === 'spread') ms.push(genSpread());
       else if (k === 'stack') ms.push(genStack(R, n));
-      else if (k === 'towers') ms.push(genTowers(R, hasBuster ? Math.max(1, n - 2) : n, cons));
+      else if (k === 'towers') { if (!(hasBuster && n <= 2)) ms.push(genTowers(R, hasBuster ? Math.max(1, n - 2) : n, cons)); }
       else if (k === 'buster') ms.push(buster);
     }
     push(t, ms);
@@ -145,7 +145,7 @@ export function resolveMech(m, ctx) {
       const inStack = [];
       for (let i = 0; i < n; i++) if (ctx.alive[i] && dist(P[i].x, P[i].z, tp.x, tp.z) < 2.8) inStack.push(i);
       if (!ctx.alive[k]) break;
-      const share = DMG.stackTotal / Math.max(1, inStack.length);
+      const share = DMG.stackTotal / Math.max(ctx.alive.filter(Boolean).length === 1 ? 2 : 1, inStack.length);
       for (const i of inStack) hit(i, share, inStack.length < 2 ? 'Concord taken alone' : `stack shared by ${inStack.length}`);
       break;
     }
@@ -174,7 +174,7 @@ export function resolveMech(m, ctx) {
       for (let i = 0; i < n; i++) hit(i, 25, MECH_NAMES.shatter);
       break;
     case 'toll12':
-      for (let i = 0; i < n; i++) hit(i, DMG.toll12, MECH_NAMES.toll12);
+      for (let i = 0; i < n; i++) hit(i, DMG.toll12 * (n === 1 ? 0.7 : 1), MECH_NAMES.toll12);
       break;
     case 'enrage':
       for (let i = 0; i < n; i++) hit(i, 9999, MECH_NAMES.enrage);
@@ -212,6 +212,19 @@ export function addPosition(add, spawnT, t) {
 export const bossMaxHp = (members) => Math.round(members.reduce((s, m) => s + CLASSES[m.cls].dps, 0) * 260);
 
 // Where a sensible player stands for a group of mechanics. Used by bots, and by the Caller card hints.
+// A hit that comes from doing the mechanic right: no Vulnerability, no 'big hit', and the clean-play LB still counts.
+export function correctHit(m, i, why, members, alive) {
+  if (/clean|soaked|covered/.test(why)) return true;
+  const nAlive = alive.filter(Boolean).length;
+  if (m.kind === 'stack') { const k = +(why.match(/shared by (\d)/)?.[1] ?? 1); return k >= Math.min(3, nAlive); }
+  if (m.kind === 'buster' && i === m.target && why === 'Stonefist') {
+    // the Guard is meant to take phase-1 busters; with no other Guard up, the target has no way out
+    const otherGuard = members.some((mm, j) => j !== i && mm.cls === 'guard' && alive[j]);
+    return !!m.tank || !otherGuard;
+  }
+  return false;
+}
+
 export function solveSpot(group, i, members, P, myPos) {
   const n = members.length;
   let x = myPos.x, z = myPos.z;
@@ -249,7 +262,21 @@ export function solveSpot(group, i, members, P, myPos) {
       const mine = m.towers.find((w) => w.owner === i);
       if (mine) want = { x: mine.x, z: mine.z };
     } else if (m.kind === 'buster') {
-      if (i === m.target) want = { x: Math.cos(homeA) * 9.5, z: Math.sin(homeA) * 9.5, away: true };
+      if (i === m.target) {
+        // with towers up, take the hit as far from every tower as the safe half allows
+        const tw = group.mechs.find((mm) => mm.kind === 'towers');
+        let a = homeA;
+        if (tw) {
+          let best = -1e9;
+          for (let k = 0; k < 24; k++) {
+            const aa = (k / 24) * Math.PI * 2, px = Math.cos(aa) * 9.5, pz = Math.sin(aa) * 9.5;
+            if (cleave && px * DIR4[cleave.dir].x + pz * DIR4[cleave.dir].z > -1.2) continue;
+            const d = Math.min(...tw.towers.map((w) => Math.hypot(w.x - px, w.z - pz))) - angDiff(aa, homeA) * 0.4;
+            if (d > best) { best = d; a = aa; }
+          }
+        }
+        want = { x: Math.cos(a) * 9.5, z: Math.sin(a) * 9.5, away: true };
+      }
       else if (members[i].cls === 'guard') want = { x: null, follow: m.target, guard: true };
       else if (!want) want = { x: null, avoid: m.target };
     }

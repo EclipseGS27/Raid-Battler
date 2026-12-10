@@ -7,7 +7,7 @@
 // Limit Break that spends the shared party gauge.
 import * as THREE from 'three';
 import { ARENA_R, BOSS_R, CLASSES, GCD, MOVE_SPEED, ROLL_DIST, ROLL_TIME, ROLL_CD, ENRAGE_AT, PHASE2_AT, TOLL12_AT, DMG, DIFFS, SECOND_WIND, LB_RATE, LB_DPS } from '../config.js';
-import { buildSchedule, resolveMech, addPosition, bossMaxHp, solveSpot, steer, assignTowers, withOwners, TEAM_LEAD, MECH_NAMES, mechName, towerExclude } from '../sim/fight.js';
+import { buildSchedule, correctHit, resolveMech, addPosition, bossMaxHp, solveSpot, steer, assignTowers, withOwners, TEAM_LEAD, MECH_NAMES, mechName, towerExclude } from '../sim/fight.js';
 import { Boss, IMPACT } from './boss.js';
 import { Vfx, FX } from './vfx.js';
 import { BossFx } from './bossfx.js';
@@ -20,29 +20,100 @@ import { net } from '../net/net.js';
 import { dist, clamp } from '../util/math.js';
 
 const V3 = (x, z, y = 0) => new THREE.Vector3(x, y, z);
+// The Warden's script (qa/r4_narrative.md). Vael fell at the twelfth stroke; its bell, Concordia,
+// keeps ringing that last hour back. A wipe is a rewind: every pull is the same hour, played again.
 const BOSS_LINES = {
+  intro: 'Another hour. Another choir. Climb, little bells.',
   pull: 'Little bells. Let us see how long you ring.',
+  pullN: { // by wipe count (highest key <= wipes)
+    1: 'Back on the stairs? Good. The hour is young again.',
+    3: 'I know your footsteps now. Do you know mine?',
+    6: 'Again. Again. You are becoming part of the hour.',
+    10: 'Ten hours. My ringers lasted longer. Barely.',
+    20: 'Twenty times I have rung you back. I could do this forever.',
+    40: 'Stay. Stay forever. Vael needs a new choir.',
+  },
+  cast: { // named-attack shouts as the cast starts (Normal and Savage)
+    cleave: 'CLAPPER SWEEP!', rev: 'BACKSWING!', out: 'Kneel to BRONZE!', in: 'Hear my EDGE!',
+    spread: 'Scatter, little notes. DISCORD!', stack: 'Huddle together. CONCORD!',
+    towers: 'Hold up my belfry... if you can.', buster: 'STONEFIST!', adds: 'Ringers! To your ropes!',
+  },
   shatter: 'Cracked... but not SILENCED!',
-  enrage: 'The hour is come. FINAL TOLL!',
-  wipe: 'Silence.',
-  victory: 'The hour... passes...',
-  lb: 'What... was THAT?',
   toll12: 'Hear me count your hours. ALL TWELVE.',
+  tolls: [
+    'One. The gates fell.', 'Two. The market burned.', 'Three. The bridge gave way.', 'Four. The wells ran dark.',
+    'Five. The watch broke.', 'Six. The lamps went out.', 'Seven. The doors were barred.', 'Eight. My ringers climbed to me.',
+    'Nine. They rang for help.', 'TEN. None came.', 'ELEVEN. They rang until their hands bled.', 'TWELVE. And I kept them. FOREVER.',
+  ],
   toll12Survived: 'You... endured the Twelfth? Then BURN with me!',
-  toll12Wiped: 'And so the hour ends.',
+  toll12Wiped: 'And so the hour ends. And so it begins.',
+  coreOpen: 'You see my heart? Then it will be the last thing you see!',
+  enrage: 'The hour is come. FINAL TOLL!',
+  finalToll: 'Back to the stairs. Back to the beginning.',
+  victory: 'The hour... passes... Vael... may... sleep...',
+  wipe: 'Silence. And then, again.',
+  firstClear: 'No one has ever... heard thirteen...',
+  lb: {
+    guard: 'A wall? I have broken walls. I broke Vael.',
+    medic: 'Who sings the dawn in MY hour?!',
+    striker: 'What... was THAT?',
+    ranger: 'You shoot at the hour itself?!',
+  },
+  savage: {
+    pull: 'You chose the hard hour. I have tuned myself for you.',
+    rev: 'Listen closer. I swing BACK.',
+    toll12: 'Twelve, as always. But now each one is HEAVIER.',
+    victory: 'Perfect pitch... At last... someone... in tune...',
+  },
 };
 // the Warden talks back: one line per moment, never twice in a row
 const QUIPS = {
   death: ['One less voice in the choir.', 'Ring... and fall silent.', 'Did you not hear me coming?', 'The floor remembers you.', 'Off the beat, little bell.'],
-  clean: ['Hm. You listened.', 'In tune. For now.', 'Clever little bells.'],
+  deathBy: {
+    guard: ['Your shield rings nicely. Rang.', 'The wall falls. As walls do.'],
+    medic: ['Who mends the mender? No one.', 'Your little songs end here.'],
+    striker: ['So eager to touch the bronze.', 'Close enough to hear me. Too close.'],
+    ranger: ['Distance does not muffle me.', 'Every corner of my belfry is mine.'],
+  },
+  clean: ['Hm. You listened.', 'In tune. For now.', 'Clever little bells.', 'You remembered that one.'],
   hp75: ['You scratch the bronze. Nothing more.'],
   hp50: ['Half my voice... and still I ring!'],
   hp25: ['No... I will NOT be silenced!'],
   hp10: ['The hour... cannot... end!'],
-  raise: ['Back again? Then fall again.', 'The dead do not stay quiet here.'],
-  firstPull: ['A new choir. How brief.'],
-  manyPulls: ['You again. I know your steps by now.', 'How many times must I silence you?'],
+  raise: ['Back again? Then fall again.', 'The dead do not stay quiet here.', 'I rang you back. Not them.'],
 };
+// the bots talk too: a speech bubble over their name, at most one every 6 s (deaths and LBs always)
+const BARKS = {
+  guard: {
+    pull: ['On me. I have the bell.', 'Eyes on the cast bar. Go.', 'Same hour, better us.'],
+    clean: ['Textbook.', 'Held.', 'That one is learned.'],
+    death: ['Shield... down...', 'Sorry. Too slow.', 'Hold without me!'],
+    raised: ['Back on the bell.', 'I have it. Again.', 'Thanks. Never again.'],
+    lb: ['BRONZE WALL! Behind me!', 'Nothing gets through!', 'Twelve strikes? Bring them!'],
+  },
+  medic: {
+    pull: ['Wards up when it counts.', 'Stay out of the red, please.', 'I remember this hour.'],
+    clean: ['Barely a scratch.', 'Healthy and happy.', 'Lovely spacing.'],
+    death: ['Who heals the healer...', 'Raise me, someone!', 'My fault. Learned.'],
+    raised: ['Okay. Okay. Healing.', 'Never doing that again.', 'Back. Topping you off.'],
+    lb: ['DAWN CHORUS! Up, all of you!', 'Not on my watch!', 'Everyone up! Now!'],
+  },
+  striker: {
+    pull: ['Let\'s crack it.', 'I go in first.', 'One more. Last one. Probably.'],
+    clean: ['Easy.', 'Too slow, bell.', 'Did not even flinch.'],
+    death: ['Worth it!', 'Got greedy.', 'Next pull I dodge that.'],
+    raised: ['Round two!', 'Where was I? Hitting.', 'Missed me? I missed it.'],
+    lb: ['BELLBREAKER!', 'Ring THIS!', 'Crack, you bronze pot!'],
+  },
+  ranger: {
+    pull: ['Got the ringers.', 'Arrows ready.', 'Watching the floor for you.'],
+    clean: ['Clean.', 'Called it.', 'Right where I said.'],
+    death: ['Out of range? Apparently not.', 'Should have moved.', 'Tag me in later.'],
+    raised: ['Thanks. Lining up.', 'Back on the trigger.', 'Better angle now.'],
+    lb: ['CLOCKSTOPPER!', 'Stop the hour!', 'Bullseye on bronze!'],
+  },
+};
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 export class Game {
   // setup: { seed, diff, pull, best, members:[{id,name,cls,bot}], startAt (ms, my clock), myIndex, ownsBots, online, timeScale, autoplay }
@@ -162,12 +233,45 @@ export class Game {
       if (!this.announced.has(key) && this.t >= -n - 0.02 && this.t < -n + 0.5) { this.announced.add(key); audio.sfxAt('count', { n }); if (n === 0) this.ui.flashWord('PULL!'); }
     }
     // the Warden drops from the sky onto the arena during the countdown (skipped when joining late)
-    if (!this.announced.has('intro') && this.t >= -4.3) { this.announced.add('intro'); if (this.t < -3.4) { this.boss.snapTo('intro'); this.boss.play('intro', this.t); this.world.cine({ dist: 1.08, height: 0.5, look: 3.2, dur: 3.1, in: 0.01, out: 1.1 }); } }
+    if (!this.announced.has('intro') && this.t >= -4.3) { this.announced.add('intro'); if (this.t < -2.6) { this.boss.snapTo('intro'); this.boss.play('intro', this.t); this.world.cine({ dist: 1.08, height: 0.5, look: 3.2, dur: 3.1, in: 0.01, out: 1.1 }); } }
     if (!this.announced.has('line-pull') && this.t >= -3.6) {
       this.announced.add('line-pull');
-      const many = (this.s.pull ?? 1) >= 4;
-      this.ui.bossLine(many ? QUIPS.manyPulls[(this.s.pull ?? 0) % QUIPS.manyPulls.length] : BOSS_LINES.pull, { voice: true });
+      this.ui.bossLine(this._pullLine(), { voice: true });
     }
+    if (!this.announced.has('bark-pull') && this.t >= -1.6) {
+      this.announced.add('bark-pull');
+      const bots = this.members.map((m, i) => (m.bot ? i : -1)).filter((i) => i >= 0);
+      if (bots.length) this._bark(pick(bots), 'pull', true);
+    }
+    if (!this.announced.has('matins') && this.t >= 1.4 && this.t < 6) { this.announced.add('matins'); this.ui.phaseCard('Matins', 'The first hour. One attack at a time.'); }
+  }
+
+  // the Warden greets each pull by how many times the hour has turned back
+  _pullLine() {
+    const pull = this.s.pull ?? 1, wipes = Math.max(0, pull - 1 - (this.s.clears ?? 0));
+    if (this.s.firstEver) return BOSS_LINES.intro;
+    if (wipes >= 1) { const k = Object.keys(BOSS_LINES.pullN).map(Number).filter((n) => n <= wipes).pop(); return BOSS_LINES.pullN[k]; }
+    return this.diffId === 'savage' ? BOSS_LINES.savage.pull : BOSS_LINES.pull;
+  }
+
+  // a named-attack shout as the cast starts (not on Story, where the cast bar teaches in plain words)
+  _castShout(g) {
+    if (this.diffId === 'story' || this.over) return;
+    const m = g.mechs.find((mm) => ['cleave', 'buster', 'inout'].includes(mm.kind)) ?? g.mechs[0];
+    const C = BOSS_LINES.cast;
+    const line = m.kind === 'cleave' ? (m.rev ? (this.diffId === 'savage' ? BOSS_LINES.savage.rev : C.rev) : C.cleave)
+      : m.kind === 'inout' ? (m.out ? C.out : C.in) : C[m.kind];
+    if (line && performance.now() >= (this.ui.voicedUntil ?? 0)) { this.ui.bossLine(line, { shout: true }); this.lastQuipT = this.t; }
+  }
+
+  // a bot says something in a bubble over its name
+  _bark(i, kind, force = false) {
+    const mem = this.members[i];
+    if (!mem?.bot || this.disposed || (this.over && kind !== 'death')) return;
+    if (!force && (this.t - (this.lastBarkT ?? -99) < 6 || Math.random() > 0.4)) return;
+    const pool = BARKS[mem.cls]?.[kind]; if (!pool) return;
+    this.lastBarkT = this.t;
+    this.ui.bark?.(this.heroes[i], pick(pool));
   }
 
   // ---------- local player ----------
@@ -194,7 +298,10 @@ export class Game {
       const left = sk ? (sk.gcd ? this.gcdLeft(i) : this.cdLeft(i, sk.id)) : 9;
       if (left > 0 && left <= 0.45) s.q = { k, until: this.t + left + 0.2 };
     });
-    if (s.q) { if (this.t > s.q.until) s.q = null; else if (this.use(i, s.q.k)) s.q = null; }
+    if (s.q) {
+      const sk = this.def(i).skills[s.q.k], left = sk ? (sk.gcd ? this.gcdLeft(i) : this.cdLeft(i, sk.id)) : 0;
+      if (this.t > s.q.until) s.q = null; else if (left <= 0) { this.use(i, s.q.k); s.q = null; }
+    }
     if (inp.lb) this.useLb(i);
     if (inp.wind) this.secondWind(i);
     const tx = vx * MOVE_SPEED, tz = vz * MOVE_SPEED;
@@ -356,9 +463,10 @@ export class Game {
     else if (cls === 'medic') {
       for (let j = 0; j < this.n; j++) if (this.owns(j)) { if (this.st[j].down) this._raise(j, 1); else this.st[j].hp = this.st[j].maxHp; }
     } else if (this.owns(i)) this.st[i].dm += this.maxBossHp * LB_DPS;
+    this._bark(i, 'lb', true);
     this.skillFx.lb(i, cls, () => {
+      if (!this.over) this.ui.bossLine(BOSS_LINES.lb[cls]);
       if (cls === 'striker' || cls === 'ranger') {
-        this.ui.bossLine(BOSS_LINES.lb);
         this.fx.number(0, 5.5, 0, `${Math.round(this.maxBossHp * LB_DPS)}`, '#ffd04d', 2.4);
       }
     });
@@ -419,7 +527,8 @@ export class Game {
     if (m.cls === 'guard') {
       if (has('buster') && me.mechs.find((mm) => mm.kind === 'buster').target !== i && me.t - this.t < 1.6) this.use(i, 1);
       if (hpF < 0.6 || (has('buster') && me.mechs.find((mm) => mm.kind === 'buster').target === i)) this.use(i, 2);
-      if (soon(['shatter', 'stack', 'spread', 'toll12'], 1.8)) this.use(i, 3);
+      const saveRally = this.toll12G && !this.resolved.has(this.toll12G.mechs[0].id) && this.toll12G.t - this.t < 42 && this.toll12G.t - this.t > 2.5;
+      if (soon(saveRally ? ['toll12'] : ['shatter', 'stack', 'spread', 'toll12'], 1.8)) this.use(i, 3);
       if (soon(['toll12'], 2.2)) { this.use(i, 2); if (this.lbGauge() >= 100) this.useLb(i); }
       this.use(i, 0);
     } else if (m.cls === 'medic') {
@@ -442,7 +551,7 @@ export class Game {
     const waited = s.lbFullSince >= 0 && this.t - s.lbFullSince > (humanParty ? 12 : 1);
     // save the bar for the Twelfth Toll when there is a Guard to spend it
     const guardUp = this.st.some((o, j) => !o.down && this.members[j].cls === 'guard');
-    const holdFor12 = guardUp && m.cls !== 'guard' && this.toll12G && !this.resolved.has(this.toll12G.mechs[0].id) && this.toll12G.t - this.t < 50;
+    const holdFor12 = guardUp && m.cls !== 'guard' && !(m.cls === 'medic' && this.st.filter((o) => o.down).length >= 2) && this.toll12G && !this.resolved.has(this.toll12G.mechs[0].id) && this.toll12G.t - this.t < 50;
     if (full && waited && !holdFor12 && !soon(['cleave', 'inout', 'spread', 'stack', 'towers', 'buster'], 2.5)) {
       const downs = this.st.filter((o) => o.down).length;
       if (m.cls === 'medic' && downs >= 2) this.useLb(i);
@@ -492,7 +601,7 @@ export class Game {
       // freeze tower picks when the cast starts, so bots commit to one
       if (t >= g.t - lead && !this.towerOwners.has(g.idx) && g.mechs.some((m) => m.kind === 'towers')) this.towerOwners.set(g.idx, assignTowers(g.mechs.find((m) => m.kind === 'towers'), this.st, this.st.map((s) => !s.down), towerExclude(g, this.members)));
       // the marker / omen appears: FFXIV-style cue sound
-      if (!this.animated.has(g.idx + 'm') && t >= g.t - lead && t < g.t) { this.animated.add(g.idx + 'm'); this.bossFx.cast(this.described(g)); }
+      if (!this.animated.has(g.idx + 'm') && t >= g.t - lead && t < g.t) { this.animated.add(g.idx + 'm'); this.bossFx.cast(this.described(g)); this._castShout(g); }
       if (!this.animated.has(g.idx + 'c') && t >= g.t - 2 && t < g.t) {
         this.animated.add(g.idx + 'c');
         const leadM = g.mechs.find((m) => ['cleave', 'buster', 'inout'].includes(m.kind)) ?? g.mechs[0];
@@ -518,15 +627,15 @@ export class Game {
       if (t >= start) {
         if (!this.announced.has('t12')) {
           this.announced.add('t12');
-          this.ui.bossLine(BOSS_LINES.toll12, { voice: true });
-          this.ui.phaseCard('The Twelfth Toll', 'Survive it together: Ward, Rally, Rampart, Bronze Wall');
-          this.boss.play('summon', t); audio.sfxAt('roar', { rate: 0.6 }); this.world.addTrauma(0.6); this.world.tint(0xff2a00, 1.4);
-          this.world.cine?.({ dist: 1.35, height: 1.2, dur: lead + 1.2 });
+          this.ui.bossLine(this.diffId === 'savage' ? BOSS_LINES.savage.toll12 : BOSS_LINES.toll12, { voice: true });
+          this.ui.phaseCard('The Twelfth Toll', 'Midnight. Survive it together: Ward, Rally, Rampart, Bronze Wall');
+          this.boss.play('summon', t); audio.sfxAt('roar', { rate: 0.6 }); audio.hush?.(0.18, 2.5); this.world.addTrauma(0.6); this.world.tint(0xff2a00, 1.4);
+          this.world.cine?.({ dist: 1.35, height: 1.2, dur: lead + 1.2, prio: 2 });
         }
-        const k = Math.min(12, Math.floor(((t - start) / lead) * 12 + 1e-6));
+        const k = Math.min(11, Math.floor(((t - start) / lead) * 12 + 1e-6));
         if (k > (this.tollK || 0)) {
           this.tollK = k;
-          this.ui.tollCount(k);
+          this.ui.tollCount(k, BOSS_LINES.tolls[k - 1]);
           audio.sfxAt('toll', { big: k >= 10 });
           this.fx.shockwave(0, 0, 1, 3 + k * 0.7, 0.7, k >= 10 ? 0xff2a00 : 0xff7a1a);
           this.world.addTrauma(0.05 + k * 0.025);
@@ -539,18 +648,21 @@ export class Game {
     const hpF = this.bossHp() / this.maxBossHp;
     for (const [k, th] of [['hp10', 0.1], ['hp25', 0.25], ['hp50', 0.5], ['hp75', 0.75]]) if (hpF < th && !this.announced.has(k)) { ['hp10', 'hp25', 'hp50', 'hp75'].slice(['hp10', 'hp25', 'hp50', 'hp75'].indexOf(k)).forEach((kk) => this.announced.add(kk)); this._quip(k, 1, true); break; }
     if (t > this.enrageAt - 25 && !this.announced.has('enrage')) {
-      this.announced.add('enrage'); this.ui.bossLine(BOSS_LINES.enrage); this.ui.flashWord('25 SECONDS', 'red');
+      this.announced.add('enrage'); this.ui.bossLine(BOSS_LINES.enrage, { voice: true }); this.ui.flashWord('25 SECONDS', 'red');
+      setTimeout(() => !this.over && !this.disposed && this.ui.phaseCard('The Final Toll', 'The hour resets in 25 seconds'), 1400);
       audio.setLayer(2); audio.sfxAt('roar', { rate: 0.7 }); this.boss.enraged = true; this.world.addTrauma(0.5);
     }
   }
 
   // the party lived through the Twelfth Toll: the shell cracks open and the core takes +50%
   _afterToll12() {
+    audio.hush?.(1, 0.4);
     if (this.st.every((s) => s.down)) { this.ui.bossLine(BOSS_LINES.toll12Wiped); return; }
     this.coreOpen = true; this.phase = 3;
     this.boss.enraged = true;
     this.ui.bossLine(BOSS_LINES.toll12Survived, { voice: true });
-    setTimeout(() => !this.over && this.ui.phaseCard('The Core is Open', 'The Warden takes 50% more damage. BURN IT!'), 900);
+    setTimeout(() => !this.over && !this.disposed && this.ui.phaseCard('The Molten Hour', 'The core is open: the Warden takes 50% more damage. BURN IT!'), 900);
+    setTimeout(() => !this.over && !this.disposed && this.ui.bossLine(BOSS_LINES.coreOpen), 4200);
     this.ui.whiteout(0.85); this.world.tint(0xff4a1a, 1.6); this.world.addTrauma(1); this.world.fovPunch(0.1);
     this.freeze = Math.max(this.freeze, 0.3);
     audio.setLayer(2); audio.sfxAt('shatter');
@@ -562,9 +674,9 @@ export class Game {
   _phase2() {
     this.phase = 2; this.boss.setPhase(2); audio.setLayer(1);
     // the card waits for the whiteout and the burst to clear
-    setTimeout(() => !this.over && this.ui.phaseCard('Phase 2', 'Two attacks at once'), 1100);
+    setTimeout(() => !this.over && !this.disposed && this.ui.phaseCard('Vespers', 'The second hour. Two attacks at once.'), 1100);
     this.ui.bossLine(BOSS_LINES.shatter, { voice: true });
-    this.world.cine?.({ dist: 0.8, height: 0.85, dur: 1.6 });
+    this.world.cine?.({ dist: 0.8, height: 0.85, dur: 1.6, prio: 1 });
     this.freeze = 0.25;
     this.world.addTrauma(0.9); this.world.fovPunch(0.06);
     this.world.tint(0xff6a3a, 1.2);
@@ -599,14 +711,20 @@ export class Game {
     let anyFail = false;
     for (let i = 0; i < this.n; i++) {
       if (!this.owns(i)) continue;
-      const failed = dmg[i] * scale >= 12 && !/clean|soaked|shared by [34]|covered/.test(why[i]) && !raidwide;
+      const failed = !raidwide && dmg[i] * scale >= 12 && !this._correctHit(m, i, why[i]);
       if (failed) { this.mechFails++; anyFail = true; }
       if (dmg[i] > 0) this._damage(i, dmg[i] * scale, why[i], m, failed);
       if (!failed && this.alive(i) && !raidwide) this.st[i].lb += LB_RATE.clean;
     }
-    if (m.kind === 'toll12') this._afterToll12();
-    else if (!raidwide && !anyFail && m.kind !== 'adds' && Math.random() < 0.18) this._quip('clean');
+    if (m.kind === 'toll12') { this.ui.tollCount(12, BOSS_LINES.tolls[11]); this._afterToll12(); }
+    else if (!raidwide && !anyFail && m.kind !== 'adds') {
+      if (Math.random() < 0.18) this._quip('clean');
+      else { const bots = this.members.map((mm, j) => (mm.bot && !this.st[j].down ? j : -1)).filter((j) => j >= 0); if (bots.length) this._bark(pick(bots), 'clean'); }
+    }
   }
+
+  // a hit that comes from doing the mechanic right (never Vulnerability, never a 'big hit')
+  _correctHit(m, i, why) { return correctHit(m, i, why, this.members, this.st.map((x) => !x.down)); }
 
   _mitigation(i) {
     const s = this.st[i];
@@ -654,7 +772,8 @@ export class Game {
       audio.sfxAt('ko');
       if (i === this.me) { this.freeze = 0.15; try { navigator.vibrate?.(80); } catch (e) { /* */ } }
       this.ui.toast(`${this.members[i].name} is down: ${reason}`, 'bad');
-      if (m?.kind !== 'enrage' && m?.kind !== 'toll12' && !this.over) this._quip('death', 0.55);
+      this._bark(i, 'death', true);
+      if (m?.kind !== 'enrage' && m?.kind !== 'toll12' && !this.over) this._quip('death', 0.55, false, QUIPS.deathBy[this.members[i].cls]);
     }
   }
 
@@ -688,7 +807,7 @@ export class Game {
       if (hp <= 0) { a.dead = true; a.ent.die(); audio.sfxAt('skdie'); this.fx.dust(p.x, p.z, 8, 0xe8e2d6); continue; }
       if (p.k >= 1) {
         a.arrived = true; a.ent.die();
-        this.enrageAt -= 10;
+        this.enrageAt = Math.max(this.t + 12, this.enrageAt - 10);
         audio.sfxAt('toll', { big: true }); this.fx.shockwave(0, 0, 1, ARENA_R, 0.8, 0xb07dff);
         this.ui.toast('A skeleton rang the bell: everyone hurt, enrage 10 s sooner', 'bad');
         for (let i = 0; i < this.n; i++) if (this.owns(i)) this._damage(i, DMG.addRing * this.diff.dmg, 'a skeleton reached the bell', null);
@@ -703,14 +822,17 @@ export class Game {
     this.ui.toast(`${this.members[i].name} is back up`, 'good');
     // raised (not by the Medic's Limit Break): Weakness, 25% less damage for 12 s
     if (frac < 1) s.weakUntil = this.t + 12;
+    s.raisedN = (s.raisedN || 0) + 1;
     if (Math.random() < 0.3) this._quip('raise');
+    else setTimeout(() => this._bark(i, 'raised'), 700);
   }
 
   // the Warden reacts (a line at most every 9 s, never the same one twice in a row)
-  _quip(kind, chance = 1, force = false) {
+  _quip(kind, chance = 1, force = false, extra = []) {
     if (this.over || Math.random() > chance) return;
+    if (performance.now() < (this.ui.voicedUntil ?? 0)) return;
     if (!force && this.t - (this.lastQuipT ?? -99) < 9) return;
-    const pool = (QUIPS[kind] || []).filter((l) => l !== this.lastQuip);
+    const pool = [...(QUIPS[kind] || []), ...extra].filter((l) => l !== this.lastQuip);
     if (!pool.length) return;
     const line = pool[Math.floor(Math.random() * pool.length)];
     this.lastQuip = line; this.lastQuipT = this.t;
@@ -752,6 +874,7 @@ export class Game {
   _end(kind) {
     if (this.over) return;
     this.over = kind;
+    try { this.s.onOver?.(this); } catch (e) { console.error(e); }
     this.overT = 0;
     this.tele.clear();
     audio.stopMusic(0.3);
@@ -760,9 +883,13 @@ export class Game {
       // and only when it bursts: the fanfare, the cheer and BELL SILENCED (see onBossBurst)
       this.boss.kill(); this.slowmo = 0.9; this.freeze = Math.max(this.freeze, 0.12);
       audio.sfxAt('toll', { big: true }); this.world.addTrauma(0.5);
-      this.ui.bossLine(BOSS_LINES.victory, { voice: true });
-      this.world.cine?.({ dist: 0.75, height: 0.8, dur: 4, orbit: 0.5 });
-    } else { audio.sfxAt('wipe'); this.ui.bossLine(BOSS_LINES.wipe); this.world.tint(0x6a5a8a, 2); }
+      this.ui.bossLine(this.s.firstClear ? BOSS_LINES.firstClear : this.diffId === 'savage' ? BOSS_LINES.savage.victory : BOSS_LINES.victory, { voice: true });
+      this.world.cine?.({ dist: 0.75, height: 0.8, dur: 4, orbit: 0.5, prio: 3 });
+    } else {
+      // the hour turns back: a reversed bell under the line
+      audio.sfxAt('wipe'); audio.sfxAt('rewind');
+      this.ui.bossLine(this.t >= this.enrageAt - 1 ? BOSS_LINES.finalToll : BOSS_LINES.wipe, { voice: true }); this.world.tint(0x6a5a8a, 2);
+    }
     setTimeout(() => { if (!this.disposed) this.ui.fightOver(this); }, kind === 'victory' ? 4200 : 2400);
   }
 
@@ -837,6 +964,7 @@ export class Game {
   // ---------- visuals ----------
   _visuals(rawDt) {
     const t = this.t;
+    this.ui.updateBarks?.(this.world.camera);
     let dt = rawDt;
     if (this.freeze > 0) { this.freeze -= rawDt; dt = rawDt * 0.05; }
     else if (this.slowmo > 0) { this.slowmo -= rawDt; dt = rawDt * 0.3; }
@@ -887,6 +1015,7 @@ export class Game {
 
   dispose() {
     this.disposed = true;
+    this.ui.clearBarks?.();
     this.tele.clear();
     this.heroes.forEach((h) => h.dispose());
     for (const [, a] of this.adds) a.ent.dispose();

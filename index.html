@@ -23,7 +23,7 @@
 <section id="title" class="screen">
   <div class="titleCard">
     <div class="logo">One More Pull</div>
-    <p class="tag">A co-op raid boss. Learn the dance, wipe, go again.</p>
+    <p class="tag">Every wipe, the bell rings the hour back.<br>Every pull, you remember a little more.</p>
     <div class="menu">
       <button class="big" id="bSolo"><b>Solo raid</b><span>You and three bot teammates against the Bell Warden.</span></button>
       <button class="big daily" id="bDaily"><b>Daily Toll</b><span id="dailyNote">Today's fight, the same for everyone. Share how many pulls it took.</span></button>
@@ -45,9 +45,18 @@
     <div class="field"><span>Difficulty</span><div class="seg" id="diffPick"></div><small class="muted" id="diffNote"></small></div>
     
     <p class="muted tiny" id="pullNote"></p>
-    <div class="row"><button class="ghost" id="bSetupBack">Back</button><button id="bSetupGo">Enter the belfry</button></div>
+    <div class="row"><button class="ghost" id="bSetupBack">Back</button><button id="bSetupGo">Climb the belfry</button></div>
   </div>
 </section>
+
+<div class="introCard" id="introCard">
+  <div class="introInner">
+    <p>Vael fell at the twelfth stroke. Its bell would not let the hour end.</p>
+    <p>Fall here, and the bell rings you back to the stairs. Only you remember.</p>
+    <p>Climb. Learn the hour. Silence the bell before it strikes twelve.</p>
+    <button id="bIntroGo">Climb the belfry</button>
+  </div>
+</div>
 
 <section id="joinS" class="screen">
   <div class="panel">
@@ -89,6 +98,8 @@
     <div class="nextUp" id="nextUp"></div>
   </div>
   <div class="tollCount" id="tollCount"></div>
+  <div class="tollLine" id="tollLine"></div>
+  <div class="barks" id="barks"></div>
   <div class="party" id="party"></div>
   <div class="bossLine" id="bossLine"></div>
   <div class="flashWord" id="flashWord"></div>

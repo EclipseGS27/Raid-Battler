@@ -42,6 +42,11 @@ const INST = {
   bell: ['C5', 'G5', 'C6', 'F6'],
 };
 
+// Fight tracks are re-timed so the music clock is the fight clock (qa/r4_audio.md): the position at fight
+// time t is (t - anchor) mod loopEnd, so every pull, retry and late joiner hears the same bar at the same hit.
+// p1/p2 at 180 BPM (every whole second is a beat; phase-1 resolves land on downbeats), enrage at 120 BPM in D.
+const TRACK = { p1: { loopEnd: 96, anchor: -6 }, p2: { loopEnd: 64, anchor: 84 }, enrage: { loopEnd: 40, anchor: 206 } };
+
 export class Audio {
   constructor() {
     this.ctx = null;
@@ -70,7 +75,11 @@ export class Audio {
         this.master = c.createGain(); this.master.gain.value = this.enabled ? this.vol.master : 0;
         this.music = c.createGain(); this.music.gain.value = this.vol.music;
         this.sfx = c.createGain(); this.sfx.gain.value = this.vol.sfx;
-        this.music.connect(this.comp); this.sfx.connect(this.comp); this.comp.connect(this.master); this.master.connect(c.destination);
+        this.music.connect(this.comp); this.sfx.connect(this.comp);
+        const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 30;
+        this.limiter = c.createDynamicsCompressor();
+        this.limiter.threshold.value = -2; this.limiter.knee.value = 0; this.limiter.ratio.value = 20; this.limiter.attack.value = 0.002; this.limiter.release.value = 0.12;
+        this.comp.connect(hp); hp.connect(this.master); this.master.connect(this.limiter); this.limiter.connect(c.destination);
         const len = c.sampleRate;
         this.noise = c.createBuffer(1, len, c.sampleRate);
         const d = this.noise.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
@@ -79,7 +88,7 @@ export class Audio {
         const ir = c.createBuffer(2, Math.floor(c.sampleRate * 2.6), c.sampleRate);
         for (let ch = 0; ch < 2; ch++) { const x = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < x.length; i++) { lp = lp * 0.6 + (Math.random() * 2 - 1) * 0.4; x[i] = lp * Math.pow(1 - i / x.length, 2.6); } }
         this.verb.buffer = ir;
-        this.verbGain = c.createGain(); this.verbGain.gain.value = 0.42;
+        this.verbGain = c.createGain(); this.verbGain.gain.value = 0.3;
         this.verb.connect(this.verbGain); this.verbGain.connect(this.comp);
       } catch (e) { this.ctx = null; return; }
       this._load();
@@ -138,6 +147,25 @@ export class Audio {
     src.start(t);
     this.cur = { name, src, g };
   }
+  // a fight track started at the bar the fight clock says it should be on
+  async playTrackAt(name, { fade = 1.2, gain = 0.85 } = {}) {
+    if (!this.ctx) return;
+    const m = TRACK[name];
+    if (!m || !this.synced || this.offset == null) return this.playTrack(name, { fade, gain });
+    this.wantTrack = name;
+    const buf = await this._track(name);
+    if (!buf || this.wantTrack !== name || !this.enabled || this.musicMode !== 'fight') return;
+    if (this.cur && this.cur.name === name) return;
+    const c = this.ctx, when = c.currentTime + 0.05, fT = when - this.offset;
+    const pos = (((fT - m.anchor) % m.loopEnd) + m.loopEnd) % m.loopEnd;
+    this._fadeOutTrack(fade);
+    const src = c.createBufferSource(), g = c.createGain();
+    src.buffer = buf; src.loop = true; src.loopStart = 0; src.loopEnd = Math.min(m.loopEnd, buf.duration);
+    g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(gain, when + Math.max(0.05, fade * 0.6));
+    src.connect(g); g.connect(this.music);
+    src.start(when, pos);
+    this.cur = { name, src, g };
+  }
   _fadeOutTrack(fade = 1) {
     const cur = this.cur; if (!cur || !this.ctx) return;
     const t = this.ctx.currentTime;
@@ -147,13 +175,20 @@ export class Audio {
   }
 
   setMuted(m) { this.enabled = !m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : this.vol.master, this.ctx.currentTime, 0.02); }
-  duck(on) { if (this.music) this.music.gain.setTargetAtTime(on ? this.vol.music * 0.4 : this.vol.music, this.ctx.currentTime, 0.08); }
+  duck(on) { this._ducked = on; if (this.music) this.music.gain.setTargetAtTime(this.vol.music * (this.hushK ?? 1) * (on ? 0.5 : 1), this.ctx.currentTime, on ? 0.08 : 0.35); }
+  // pull the music back (k < 1) for a held breath, e.g. under the Twelfth Toll; hush(1) restores it
+  hush(k = 1, secs = 1) { this.hushK = k; if (this.music && this.ctx) this.music.gain.setTargetAtTime(this.vol.music * k * (this._ducked ? 0.5 : 1), this.ctx.currentTime, Math.max(0.02, secs / 3)); }
 
   // ---------- sample playback ----------
   // play a named buffer; rate shifts pitch; returns the source or null
   play(name, t, { gain = 1, rate = 1, dest = this.sfx, verb = 0, dur = 0, pan = 0, fadeIn = 0 } = {}) {
     const b = this.buf[name];
     if (!b || !this.ctx) return null;
+    if (dest === this.sfx && /^(gong|crash|quake|boom1|e_boom)$/.test(name)) {
+      this._lastBig ||= {};
+      if (t - (this._lastBig[name] ?? -9) < 0.25) return null;
+      this._lastBig[name] = t;
+    }
     const c = this.ctx, s = c.createBufferSource(), g = c.createGain();
     s.buffer = b; s.playbackRate.value = rate;
     if (fadeIn) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + fadeIn); } else g.gain.value = gain;
@@ -194,6 +229,7 @@ export class Audio {
     s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
   }
   _sub(t, f0, f1, dur, peak, dest = this.sfx) {
+    f0 = Math.max(38, f0); f1 = Math.max(38, f1); peak = Math.min(0.45, peak);
     const o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
     this._env(g, t, 0.003, dur, peak); o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05);
@@ -201,14 +237,15 @@ export class Audio {
 
   // ---------- music clock ----------
   // fight mode: music follows the fight clock (clockFn returns fight seconds)
-  startMusic(mode, clockFn = null) {
+  startMusic(mode, clockFn = null, synced = false) {
     if (!this.ctx) return;
     this.musicMode = mode;
+    this.synced = synced && !!clockFn; this.hushK = 1;
     this.clockFn = clockFn;
     this.offset = null;
     this.lastStep = null;
     if (mode === 'menu') this.playTrack('menu', { gain: 0.7 });
-    if (mode === 'fight') { this.playTrack('p1'); this.preloadTracks(['p2', 'enrage', 'victory']); }
+    if (mode === 'fight') { this.pendingTrack = 'p1'; this.preloadTracks(['p1', 'p2', 'enrage', 'victory']); }
     if (mode === 'menu' || !clockFn) { this.step = 0; this.nextTime = this.ctx.currentTime + 0.08; }
     if (!this.timer) this.timer = setInterval(() => this._schedule(), 25);
   }
@@ -227,7 +264,7 @@ export class Audio {
   }
   setLayer(l) {
     this.layer = l;
-    if (this.musicMode === 'fight') this.playTrack(l >= 2 ? 'enrage' : l === 1 ? 'p2' : 'p1', { fade: l >= 2 ? 0.8 : 1.2 });
+    if (this.musicMode === 'fight') { this.pendingTrack = null; this.playTrackAt(l >= 2 ? 'enrage' : l === 1 ? 'p2' : 'p1', { fade: l >= 2 ? 0.8 : 1.2 }); }
   }
   setCues(list) { this.cues = list.slice().sort((a, b) => a.t - b.t); this.cueDone = new Set(); }
   // fight time -> audio context time
@@ -242,6 +279,7 @@ export class Audio {
       this.offset = this.offset == null ? est : this.offset + (est - this.offset) * 0.05;
       if (Math.abs(est - this.offset) > 0.25) this.offset = est;
       const fNow = now - this.offset;
+      if (this.pendingTrack) { const p = this.pendingTrack; this.pendingTrack = null; this.playTrackAt(p, { fade: 1 }); }
       let step = Math.ceil((fNow - 0.01) / spb);
       if (this.lastStep == null || step > this.lastStep + 8) this.lastStep = step - 1;
       while ((this.lastStep + 1) * spb + this.offset < now + ahead) {
@@ -401,6 +439,7 @@ export class Audio {
       case 'ready': if (has) this.play('vo_ready', t, { gain: 0.8 }); break;
       case 'vo': if (has) this.play('vo_' + opts.line, t, { gain: 0.85 }); break;
       case 'victory': this.fanfare(true); if (has) { this.play('bellarp', t + 0.4, { gain: 0.6, verb: 0.6 }); this.play('gong' in this.buf ? 'gong' : 'bong', t, { gain: 0.6, verb: 0.7 }); } break;
+      case 'rewind': { const k = this._reversed('gong', 1.8); if (k) this.play(k, t + 0.35, { gain: 0.7, rate: 0.85, verb: 0.7 }); const k2 = this._reversed('bellhit0', 1.2); if (k2) this.play(k2, t + 0.9, { gain: 0.4, rate: 0.6, verb: 0.6 }); break; }
       case 'wipe': this.fanfare(false); if (has) this.play('bong', t + 0.2, { gain: 0.5, rate: 0.6, verb: 0.8 }); break;
       // ---- FFXIV-style marker cues: each kind of marker has its own sound, so you can tell
       // what is coming without looking (stack = rhythmic high pulses, buster = sharp warning tone,
@@ -476,19 +515,57 @@ export class Audio {
   async initTts() {
     try { if (window.claude?.use) this.tts = await window.claude.use('tts'); } catch (e) { this.tts = null; }
   }
-  speak(text, { voice = 'rounded', rate = 1.25, pitch = 1.05 } = {}) {
+  // boss: the Warden. A slow, low, British voice with a bell struck under the line (Web Speech can't be
+  // routed through WebAudio, so the room is faked: a low bell, a sub swell for the line's length, the music ducked)
+  speak(text, { voice = 'rounded', rate = 1.25, pitch = 1.05, boss = false } = {}) {
     if (!this.enabled) return;
     const done = () => { this.speaking = false; this.duck(false); };
     this.speaking = true; this.duck(true);
-    if (this.tts) { this.tts.speak(text, { voice, rate }).then(done, () => this._webSpeak(text, done, rate, pitch)); return; }
-    this._webSpeak(text, done, rate, pitch);
+    // some engines spell out capitals: read SILENCED as Silenced
+    const said = text.replace(/\b([A-Z])([A-Z]{2,})\b/g, (w, a, b) => a + b.toLowerCase());
+    if (boss) this._voiceBed(said, rate);
+    if (this.tts) { this.tts.speak(said, { voice, rate: boss ? 0.85 : rate }).then(done, () => this._webSpeak(said, done, rate, pitch, boss)); return; }
+    this._webSpeak(said, done, rate, pitch, boss);
   }
-  _webSpeak(text, done, rate = 1.25, pitch = 1.05) {
+  _voiceBed(text, rate) {
+    if (!this.ctx || !this.enabled) return;
+    const t = this.ctx.currentTime + 0.02, len = Math.min(6, (text.split(/\s+/).length * 0.42 + (text.match(/\.\.\./g) || []).length * 0.4) / Math.max(0.5, rate));
+    if (this.sfxLoaded) { this.note('bell', 'D3', t, { gain: 0.35, verb: 0.8, dest: this.sfx }); this.play('gong_soft' in this.buf ? 'gong_soft' : 'gong', t, { gain: 0.25, rate: 0.5, verb: 0.8 }); }
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.frequency.value = 55; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.4);
+    g.gain.setValueAtTime(0.12, t + len); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 1.2);
+    o.connect(g); g.connect(this.sfx); o.start(t); o.stop(t + len + 1.3);
+  }
+  _bossVoice() {
+    if (this._bv !== undefined) return this._bv;
+    const vs = (typeof speechSynthesis !== 'undefined' && speechSynthesis.getVoices()) || [];
+    if (!vs.length) return null;   // not loaded yet: try again next line
+    const want = [/Google UK English Male/i, /\bDaniel\b/i, /Microsoft (George|Ryan)/i, /\bArthur\b/i];
+    let v = null;
+    for (const re of want) if ((v = vs.find((x) => re.test(x.name)))) break;
+    v ||= vs.find((x) => /en-GB/i.test(x.lang) && /male|george|ryan|daniel|arthur/i.test(x.name)) || vs.find((x) => /en-GB/i.test(x.lang)) || null;
+    return (this._bv = v);
+  }
+  _webSpeak(text, done, rate = 1.25, pitch = 1.05, boss = false) {
     try {
       const u = new SpeechSynthesisUtterance(text);
       u.rate = rate; u.pitch = pitch; u.onend = done; u.onerror = done;
+      if (boss) { const v = this._bossVoice(); if (v) { u.voice = v; u.lang = v.lang; } }
       speechSynthesis.cancel(); speechSynthesis.speak(u);
     } catch (e) { done(); }
+  }
+  // a buffer played backwards (the first `secs` of it): the hour rewinding
+  _reversed(name, secs = 1.6) {
+    const key = name + '~rev';
+    if (this.buf[key]) return key;
+    const b = this.buf[name]; if (!b || !this.ctx) return null;
+    const n = Math.min(b.length, Math.floor(secs * b.sampleRate));
+    const r = this.ctx.createBuffer(b.numberOfChannels, n, b.sampleRate);
+    for (let c = 0; c < b.numberOfChannels; c++) {
+      const src = b.getChannelData(c), dst = r.getChannelData(c);
+      for (let j = 0; j < n; j++) dst[j] = src[n - 1 - j] * Math.min(1, j / (n * 0.15));
+    }
+    this.buf[key] = r; return key;
   }
 }
 

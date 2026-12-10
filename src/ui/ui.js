@@ -58,7 +58,7 @@ export class UI {
   }
 
   diffPicker(el, selected, onPick) {
-    const notes = { story: 'Gentle hits, long casts, your tower is marked for you. Learn the fight here.', normal: 'The real fight. Mistakes hurt and stack Vulnerability; a sloppy party hits the enrage.', savage: 'Full damage, short casts, and blue sweeps hit the OTHER half.' };
+    const notes = { story: 'The bell rings slowly. Learn the hour. Gentle hits, long casts, your tower is marked for you.', normal: 'The hour as Vael heard it. Mistakes hurt and stack Vulnerability; a sloppy party meets the Final Toll.', savage: 'The bell remembers you too. Full damage, shorter casts, and blue Backswings hit the OTHER half.' };
     el.innerHTML = Object.entries(DIFFS).map(([id, d]) => `<button data-d="${id}" aria-pressed="${id === selected}">${d.name}</button>`).join('');
     const note = $('diffNote');
     const set = (id) => { el.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.d === id)); if (note) note.textContent = notes[id]; onPick(id); };
@@ -86,13 +86,38 @@ export class UI {
     this.hurtTimer = setTimeout(() => $('vignette').classList.remove('hurt'), 260);
   }
 
+  // the Warden speaks: a caption, voiced for the big moments; a shout is a named attack (short, loud)
   bossLine(text, opts = {}) {
     const el = $('bossLine');
-    if (opts.voice && this.voice !== false) audio.speak?.(text, { voice: 'deep', rate: 0.9, pitch: 0.45 });
+    if (opts.voice && this.voice !== false) audio.speak?.(text, { voice: 'deep', rate: /[A-Z]{3,}/.test(text) ? 0.72 : 0.8, pitch: 0.2, boss: true });
+    if (opts.voice) this.voicedUntil = performance.now() + Math.max(3200, text.length * 75);
     el.innerHTML = `<small>The Bell Warden</small>${esc(text)}`;
-    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
-    clearTimeout(this.lineTimer); this.lineTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    el.className = 'bossLine' + (opts.shout ? ' shout' : '');
+    void el.offsetWidth; el.classList.add('show');
+    clearTimeout(this.lineTimer); this.lineTimer = setTimeout(() => el.classList.remove('show'), opts.shout ? 2200 : Math.max(3200, text.length * 70));
   }
+  // a bot's speech bubble over its name tag; positions follow the hero each frame (updateBarks)
+  bark(hero, text) {
+    if (!hero) return;
+    const box = $('barks'); if (!box) return;
+    this.barks ||= [];
+    const old = this.barks.find((b) => b.hero === hero); if (old) { old.el.remove(); this.barks.splice(this.barks.indexOf(old), 1); }
+    const el = document.createElement('div'); el.className = 'bark'; el.textContent = text;
+    box.appendChild(el);
+    this.barks.push({ el, hero, until: performance.now() + 2600 + text.length * 40 });
+  }
+  updateBarks(camera) {
+    if (!this.barks?.length) return;
+    const now = performance.now(), w = innerWidth, h = innerHeight;
+    this._v ||= camera.position.clone();
+    for (const b of [...this.barks]) {
+      if (now > b.until) { b.el.classList.add('out'); if (now > b.until + 300) { b.el.remove(); this.barks.splice(this.barks.indexOf(b), 1); } continue; }
+      b.hero.group.getWorldPosition(this._v); this._v.y += 2.75; this._v.project(camera);
+      b.el.style.transform = `translate(${((this._v.x + 1) / 2) * w}px, ${((1 - this._v.y) / 2) * h}px) translate(-50%, -100%)`;
+      b.el.style.visibility = this._v.z > 1 ? 'hidden' : '';
+    }
+  }
+  clearBarks() { for (const b of this.barks || []) b.el.remove(); this.barks = []; }
   flashWord(text, kind = '') {
     const el = $('flashWord');
     el.textContent = text; el.className = 'flashWord ' + kind;
@@ -106,9 +131,12 @@ export class UI {
     setTimeout(() => el.classList.remove('show'), 2200);
   }
   // the Twelfth Toll's count: a roman numeral per strike
-  tollCount(k) {
+  tollCount(k, line = '') {
     const el = $('tollCount'); if (!el) return;
-    el.textContent = ROMAN[k] || k; el.className = 'tollCount' + (k >= 10 ? ' late' : '') + (k === 12 ? ' last' : '');
+    el.innerHTML = `${ROMAN[k] || k}`;
+    const sub = $('tollLine');
+    if (sub) { sub.textContent = line; sub.classList.add('show'); clearTimeout(this.tollLineT); this.tollLineT = setTimeout(() => sub.classList.remove('show'), k === 12 ? 2600 : 1400); }
+    el.className = 'tollCount' + (k >= 10 ? ' late' : '') + (k === 12 ? ' last' : '');
     void el.offsetWidth; el.classList.add('show');
   }
   // a full-screen flash (the Final Toll, the bell bursting)
@@ -123,6 +151,7 @@ export class UI {
 
   // ---------- fight HUD ----------
   fightStart(game) {
+    clearTimeout(this.gradeT);
     this.game = game;
     this.show('hud');
     $('diffTag').textContent = game.diff.name;
@@ -156,7 +185,7 @@ export class UI {
     // cast bar: everyone sees the name and the fill, starting when the telegraph appears
     const next = g.groups.find((gg) => gg.t > t);
     const cast = $('cast');
-    if (next && t > 0 && next.t - t <= g.castLead(next)) {
+    if (next && t > 0 && !g.over && next.t - t <= g.castLead(next)) {
       cast.classList.add('on');
       const lead = g.castLead(next);
       $('castFill').style.transform = `scaleX(${1 - (next.t - t) / lead})`;
@@ -165,7 +194,7 @@ export class UI {
       $('castLeft').textContent = (next.t - t).toFixed(1);
       cast.classList.toggle('blue', next.mechs.some((m) => m.rev));
     } else cast.classList.remove('on');
-    if (g.diffId !== 'savage' && t > 0) {
+    if (g.diffId !== 'savage' && t > 0 && !g.over) {
       const up = g.groups.filter((gg) => gg.t > t && (gg.t - t > g.castLead(gg)) && gg.t - t < 22).slice(0, 2);
       const nh = up.map((gg) => `<span>${esc(gg.mechs.map((m) => mechName(m)).join(' + '))} <b>${Math.ceil(gg.t - t - g.castLead(gg))}</b></span>`).join('');
       if (nh !== this._nh) { $('nextUp').innerHTML = nh; this._nh = nh; }
@@ -270,16 +299,16 @@ export class UI {
       why.style.display = '';
     } else if (win) {
       const t12 = g.coreOpen;
-      why.innerHTML = `<b>${t12 ? 'You survived the Twelfth Toll' : 'The Warden fell before the Twelfth Toll'}</b><span>${deaths ? `${deaths} fall${deaths > 1 ? 's' : ''} on the way.` : 'Nobody fell. Flawless.'} ${g.diffId === 'story' ? 'Ready for Normal?' : g.diffId === 'normal' ? 'Savage awaits: shorter casts, blue sweeps.' : ''}</span>`;
+      why.innerHTML = `<b>${t12 ? 'You survived the Twelfth Toll' : 'The Warden fell before the Twelfth Toll'}</b><span>${deaths ? `${deaths} fall${deaths > 1 ? 's' : ''} on the way.` : 'Nobody fell. Flawless.'} ${g.diffId === 'story' ? 'Ready for Normal?' : g.diffId === 'normal' ? 'Savage awaits: the bell has learned your steps.' : ''}</span>`;
       why.style.display = '';
     } else why.style.display = 'none';
-    $('resTitle').textContent = win ? 'Bell silenced!' : 'Wipe';
+    $('resTitle').textContent = win ? 'The hour ends' : 'The hour turns back';
     const pull = g.s.pull ?? 1;
     const lastDown = g.st.map((s, i) => ({ s, i })).filter((x) => x.s.lastHitBy).map((x) => `${g.members[x.i].name}: ${x.s.lastHitBy}`);
     const mode = g.s.mode === 'daily' ? 'Daily Toll' : g.diff.name;
     $('resSub').textContent = win
       ? `${mode} · pull ${pull} · cleared in ${fmtTime(g.t)} · ${deaths} fall${deaths === 1 ? '' : 's'}`
-      : `${mode} · pull ${pull} · the Warden had ${pct.toFixed(1)}% left at ${fmtTime(g.t)}${g.s.best != null ? ` · best ${g.s.best.toFixed(1)}%` : ''}`;
+      : `${mode} · pull ${pull}${pull > 1 ? ` · the hour has turned back ${pull - 1} time${pull > 2 ? 's' : ''}` : ''} · the Warden had ${pct.toFixed(1)}% left at ${fmtTime(g.t)}${g.s.best != null ? ` · best ${g.s.best.toFixed(1)}%` : ''}`;
     // awards: funny, specific, earned
     const aw = [];
     const by = (f) => g.st.map((s, i) => ({ i, v: f(s, i) })).sort((a, b) => b.v - a.v)[0];

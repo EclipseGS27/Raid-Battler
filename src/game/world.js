@@ -62,11 +62,18 @@ export class World {
   pingWaymark(id) { for (const g of this.waymarks.children) if (g.userData.id === id) g.userData.ping = 1; }
 
   // a camera move: { dist, height (multipliers on the normal offset), look (y to aim at), orbit (rad/s), focus {x,z}, dur, in, out }
-  cine(shot) { if (this.reduceMotion) return; this.cineShot = { t: 0, ...shot }; }
+  cine(shot) {
+    if (this.reduceMotion) return;
+    const c = this.cineShot;
+    if (c && c.t < c.dur && (c.prio ?? 0) > (shot.prio ?? 0)) return;
+    this.cineShot = { t: 0, ...shot };
+  }
   addTrauma(v, dx = 0, dz = 0) {
     this.trauma = Math.min(1, this.trauma + v);
     const l = Math.hypot(dx, dz); if (l > 0.01) this.kick.set((-dx / l) * v * 0.35, (-dz / l) * v * 0.35);
   }
+  // drop every camera move, tint and shake (leaving a fight)
+  resetFx() { this.cineShot = null; this.tintK = 0; this.fovK = 0; this.trauma = 0; this.camera.fov = this.baseFov; this.camera.updateProjectionMatrix(); }
   fovPunch(k) { this.fovK = Math.max(this.fovK, k); }
   tint(color, k = 1) { this.tintCol.setHex(color); this.tintK = k; }
 

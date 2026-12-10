@@ -138,7 +138,15 @@ function pullNote() {
 $('bSetupBack').onclick = () => ui.show('title');
 $('bSetupGo').onclick = () => {
   prefs.name = ($('nameIn').value.trim() || 'You').slice(0, 14); store.set('name', prefs.name);
-  startSolo(mode, mode === 'daily' ? dailySeed() : randomSeed());
+  const go = () => startSolo(mode, mode === 'daily' ? dailySeed() : randomSeed());
+  // the very first climb: three lines of why, before the bell drops
+  if (!store.get('seenIntro', false) && !params.get('autoplay')) {
+    store.set('seenIntro', true);
+    const card = $('introCard'); card.classList.add('show'); audio.sfxAt('toll', { big: true });
+    $('bIntroGo').onclick = () => { card.classList.remove('show'); audio.sfxAt('ok'); go(); };
+    return;
+  }
+  go();
 };
 
 function soloMembers(myCls) {
@@ -158,11 +166,17 @@ function startSolo(m, seed, opts = {}) {
   let pull, best;
   if (daily) { const log = dailyLog(); pull = log.length + 1; best = log.length ? Math.min(...log.map((r) => r.pct)) : null; }
   else { pull = store.get('pulls.' + diff, 0) + 1; store.set('pulls.' + diff, pull); best = store.get('best.' + diff, null); }
-  launch({ mode: m, seed, diff, pull, best, members, startAt: Date.now() + 4500, myIndex: 0, ownsBots: true, online: false, timeScale: +(params.get('speed') || 1), autoplay: !!params.get('autoplay') });
+  // what the Warden remembers: your first hour ever, how often you've cleared, whether anyone ever heard thirteen
+  const allClears = Object.keys(DIFFS).reduce((a, d) => a + store.get('clears.' + d, 0), 0);
+  const firstEver = !store.get('seenWarden', false); store.set('seenWarden', true);
+  const clears = daily ? (dailyLog().some((r) => r.win) ? 1 : 0) : store.get('clears.' + diff, 0);
+  launch({ mode: m, seed, diff, pull, best, members, firstEver, clears, firstClear: allClears === 0, day: daily ? today() : null, startAt: Date.now() + 4500, myIndex: 0, ownsBots: true, online: false, timeScale: +(params.get('speed') || 1), autoplay: !!params.get('autoplay') });
 }
 
 function launch(setup) {
   if (game) { game.dispose(); game = null; }
+  setup.onOver = saveResult;
+  world.resetFx?.();
   if (menuBoss) { world.scene.remove(menuBoss.root); menuBoss = null; }
   audio.unlock();
   audio.setLayer(0);
@@ -171,7 +185,7 @@ function launch(setup) {
   window.__game = game;
   const g0 = game;
   audio.setCues(game.groups.map((g) => ({ t: g.t, big: g.mechs.length > 1 || g.mechs.some((m) => ['shatter', 'enrage', 'adds'].includes(m.kind)) })));
-  audio.startMusic('fight', () => g0.t);
+  audio.startMusic('fight', () => g0.t, g0.timeScale === 1);
 }
 
 // ---------- in-fight quit ----------
@@ -193,16 +207,17 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------- results ----------
-const origOver = ui.fightOver.bind(ui);
-ui.fightOver = (g) => {
+// saved the moment the fight ends (Game._end), so pressing R through the pause loses nothing
+function saveResult(g) {
   const d = g.diffId, pct = (g.bossHp() / g.maxBossHp) * 100;
-  if (g.s.mode === 'daily') { const log = dailyLog(); log.push({ win: g.over === 'victory', pct: +pct.toFixed(1), t: Math.round(g.t) }); store.set('daily.' + today(), log); }
-  else if (!g.s.online) {
+  if (g.s.mode === 'daily') {
+    const day = g.s.day || today(), log = store.get('daily.' + day, []);
+    log.push({ win: g.over === 'victory', pct: +pct.toFixed(1), t: Math.round(g.t) }); store.set('daily.' + day, log);
+  } else if (!g.s.online) {
     if (g.over === 'victory') store.set('clears.' + d, store.get('clears.' + d, 0) + 1);
     const b = store.get('best.' + d, null); if (b == null || pct < b) store.set('best.' + d, pct);
   }
-  origOver(g);
-};
+}
 $('bShare').onclick = () => ui.shareCard();
 $('bReplay').onclick = () => ui.playReplay();
 $('bRetry').onclick = () => { if (!game) return; startSolo(game.s.mode, game.s.mode === 'daily' ? dailySeed() : randomSeed(), { keepParty: true }); };
@@ -213,7 +228,7 @@ $('bSwap').onclick = () => {
 };
 $('bMenu').onclick = async () => { endGame(); if (net.online) await net.leave(); toMenu(); };
 
-function endGame() { if (game) { game.dispose(); game = null; } }
+function endGame() { if (game) { game.dispose(); game = null; } world.resetFx?.(); }
 function toMenu() {
   endGame();
   menuBoss = new Boss(world.scene, world);
