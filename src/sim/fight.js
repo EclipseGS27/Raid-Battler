@@ -11,10 +11,10 @@ const TAU = Math.PI * 2;
 // How long before a resolve the TEAM (non-Callers) sees a warning.
 // Cast time: how long before a resolve the telegraph (and cast bar) appears, at Normal.
 export const TEAM_LEAD = { cleave: 3.0, inout: 2.6, spread: 3.0, stack: 3.0, towers: 4.0, buster: 3.0, adds: 3.0, shatter: 3.5, toll12: 9, enrage: 4 };
-export const mechName = (m) => (m.kind === 'inout' ? (m.out ? 'Bronze Slam' : 'Edge Peal') : m.kind === 'cleave' && m.rev ? 'Reversed Sweep' : MECH_NAMES[m.kind]);
+export const mechName = (m) => (m.kind === 'inout' ? (m.out ? 'Bronze Slam' : 'Edge Peal') : m.kind === 'cleave' && m.rev ? 'Backswing' : MECH_NAMES[m.kind]);
 export const MECH_NAMES = {
-  cleave: 'Toll Sweep', inout: 'Peal', spread: 'Scattering Peal', stack: 'Gathering Chime', towers: 'Belfry Pillars',
-  buster: 'Hammer Strike', adds: 'Summon Ringers', shatter: 'Cracked Bronze', toll12: 'The Twelfth Toll', enrage: 'Final Toll',
+  cleave: 'Clapper Sweep', inout: 'Peal', spread: 'Discord', stack: 'Concord', towers: 'Belfry Pillars',
+  buster: 'Stonefist', adds: 'Call to the Ropes', shatter: 'Cracked Bronze', toll12: 'The Twelfth Toll', enrage: 'Final Toll',
 };
 
 // ---------- generation ----------
@@ -122,7 +122,7 @@ export function resolveMech(m, ctx) {
     case 'cleave': {
       const d = DIR4[m.dir];
       // the omen is drawn to the centre line; standing on the line (or a hair over it) is safe
-      for (let i = 0; i < n; i++) if (P[i].x * d.x + P[i].z * d.z > 0.25) hit(i, DMG.cleave, `${m.rev ? 'Reversed Sweep' : MECH_NAMES.cleave} (${d.name} side)`);
+      for (let i = 0; i < n; i++) if (P[i].x * d.x + P[i].z * d.z > 0.25) hit(i, DMG.cleave, `${m.rev ? 'Backswing' : MECH_NAMES.cleave} (${d.name} side)`);
       break;
     }
     case 'inout':
@@ -136,7 +136,7 @@ export function resolveMech(m, ctx) {
         if (!ctx.alive[i]) continue;
         let overlaps = 0;
         for (let j = 0; j < n; j++) if (j !== i && ctx.alive[j] && dist(P[i].x, P[i].z, P[j].x, P[j].z) < 3) overlaps++;
-        hit(i, DMG.spreadBase + DMG.spreadOverlap * overlaps, overlaps ? `Scattering Peal (too close to ${overlaps})` : 'spread (clean)');
+        hit(i, DMG.spreadBase + DMG.spreadOverlap * overlaps, overlaps ? `Discord (too close to ${overlaps})` : 'spread (clean)');
       }
       break;
     case 'stack': {
@@ -146,7 +146,7 @@ export function resolveMech(m, ctx) {
       for (let i = 0; i < n; i++) if (ctx.alive[i] && dist(P[i].x, P[i].z, tp.x, tp.z) < 2.8) inStack.push(i);
       if (!ctx.alive[k]) break;
       const share = DMG.stackTotal / Math.max(1, inStack.length);
-      for (const i of inStack) hit(i, share, inStack.length < 2 ? 'Gathering Chime taken alone' : `stack shared by ${inStack.length}`);
+      for (const i of inStack) hit(i, share, inStack.length < 2 ? 'Concord taken alone' : `stack shared by ${inStack.length}`);
       break;
     }
     case 'towers': {
@@ -166,8 +166,8 @@ export function resolveMech(m, ctx) {
       const tp = P[k];
       const guard = ctx.members.findIndex((mm, i) => i !== k && mm.cls === 'guard' && ctx.alive[i] && (ctx.coverUntil[i] ?? -1) >= m.t && dist(P[i].x, P[i].z, tp.x, tp.z) < 3.6);
       if (guard >= 0) hit(guard, DMG.busterCovered, 'covered the buster');
-      else hit(k, DMG.buster, 'Hammer Strike');
-      for (let i = 0; i < n; i++) if (i !== k && i !== guard && dist(P[i].x, P[i].z, tp.x, tp.z) < 3) hit(i, 40, 'Hammer splash');
+      else hit(k, DMG.buster, 'Stonefist');
+      for (let i = 0; i < n; i++) if (i !== k && i !== guard && dist(P[i].x, P[i].z, tp.x, tp.z) < 3) hit(i, 40, 'Stonefist splash');
       break;
     }
     case 'shatter':

@@ -241,6 +241,7 @@ export class BossFx {
     } else if (name === 'burst') {
       audio.sfxAt('b_burst');
       this._burst(1.8, ORANGE);
+      this.g.onBossBurst?.();
       W.addTrauma(1); W.fovPunch(0.08);
       this.g.freeze = Math.max(this.g.freeze, 0.25);
     }

@@ -10,15 +10,15 @@ const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 
 const ROLE_BADGE = { Tank: ['T', '#3d7bd9'], Healer: ['H', '#2fa86a'], Melee: ['D', '#c9433a'], Ranged: ['D', '#c9433a'] };
 // plain-language advice for whatever just knocked you down
 export function deathTip(reason = '', kind = '') {
-  if (/Reversed/.test(reason)) return 'Blue sweep: it hits the OTHER half, the one the bell leans away from.';
-  if (/Toll Sweep/.test(reason)) return 'Toll Sweep hits the half the bell leans toward. Stand on the other half.';
+  if (/Backswing/.test(reason)) return 'Backswing (blue): it hits the OTHER half, the one the bell leans away from.';
+  if (/Clapper Sweep/.test(reason)) return 'Clapper Sweep hits the half the bell leans toward. Stand on the other half.';
   if (/Bronze Slam/.test(reason)) return 'Bronze Slam: get away from the bell (outside the inner ring).';
   if (/Edge Peal/.test(reason)) return 'Edge Peal: hug the bell (inside the inner ring).';
-  if (/Scattering/.test(reason)) return 'Scattering Peal: everyone has a circle. Keep 3 m apart.';
-  if (/Gathering Chime/.test(reason)) return 'Gathering Chime: everyone stands together on the marked player to split the hit.';
+  if (/Discord/.test(reason)) return 'Discord: everyone has a circle. Keep 3 m apart.';
+  if (/Concord/.test(reason)) return 'Concord: everyone stands together on the marked player to split the hit.';
   if (/Belfry|tower/i.test(reason)) return 'Belfry Pillars: each pillar needs one player standing in it, or everyone gets hurt.';
-  if (/Hammer splash/.test(reason)) return 'Hammer Strike splashes 3 m around its target. Give them room.';
-  if (/Hammer/.test(reason)) return 'Hammer Strike: run away from the group. Guard: Rampart, or Cover the target.';
+  if (/splash/.test(reason)) return 'Stonefist splashes 3 m around its target. Give them room.';
+  if (/Stonefist/.test(reason)) return 'Stonefist: run away from the group. Guard: Rampart, or Cover the target.';
   if (/Twelfth/.test(reason)) return 'The Twelfth Toll: Ward, Rally, Rampart and Bronze Wall right before the twelfth strike.';
   if (/no Guard/.test(reason)) return 'The Warden swats whoever is closest. Let the Guard stand in front of it.';
   if (/swat/.test(reason)) return 'The Warden\'s swats add up. Medic: keep the Guard topped up.';
@@ -229,7 +229,7 @@ export class UI {
       if (mi >= 0) { const cd = g.cdLeft(mi, 'raise'); help.push(cd > 0 ? `${g.members[mi].name} can Raise in ${Math.ceil(cd)} s` : `${g.members[mi].name} can Raise you now`); }
       const rv = g.st.findIndex((o) => o.rv && o.rv[0] === g.me);
       if (rv >= 0) help.push(`${g.members[rv].name} is reviving you ${Math.round(g.st[rv].rv[1] * 100)}%`);
-      if (g.lbGauge() >= 100 && mi >= 0) help.push('Pulse of Life (Medic LB) would bring everyone back');
+      if (g.lbGauge() >= 100 && mi >= 0) help.push('Dawn Chorus (Medic LB) would bring everyone back');
       const hh = help.join(' · ');
       if (hh !== this._dh) { $('downHelp').textContent = hh; this._dh = hh; }
     }
@@ -283,12 +283,14 @@ export class UI {
     // awards: funny, specific, earned
     const aw = [];
     const by = (f) => g.st.map((s, i) => ({ i, v: f(s, i) })).sort((a, b) => b.v - a.v)[0];
-    const top = by((s) => s.dm); aw.push(['Bell ringer', `${g.members[top.i].name}: most damage`]);
+    const top = by((s) => s.dm); aw.push(['Bronze Breaker', `${g.members[top.i].name}: most damage`]);
     const hl = by((s) => s.healed); if (hl.v > 50) aw.push(['Lifeline', `${g.members[hl.i].name}: ${Math.round(hl.v)} healing`]);
     const fl = by((s) => s.deaths); if (fl.v >= 2) aw.push(['Floor inspector', `${g.members[fl.i].name}: down ${fl.v} times`]);
     const hb = by((s) => s.hits); if (hb.v >= 4) aw.push(['Hug the bell', `${g.members[hb.i].name}: took ${hb.v} big hits`]);
-    const tk = by((s, i) => (g.members[i].cls === 'guard' ? s.taken : 0)); if (tk.v > 200) aw.push(['Immovable', `${g.members[tk.i].name}: soaked ${Math.round(tk.v)} damage`]);
-    if (!hits && win) aw.push(['Clean pull', 'nobody took a big hit']);
+    const tk = by((s, i) => (g.members[i].cls === 'guard' ? s.taken : 0)); if (tk.v > 200) aw.push(['The Belfry Wall', `${g.members[tk.i].name}: soaked ${Math.round(tk.v)} damage`]);
+    if (!hits && win) aw.push(['Perfect Pitch', 'nobody took a big hit']);
+    if (g.coreOpen && !(g.deathLog || []).some((d) => /Twelfth/.test(d.reason))) aw.push(['Twelve for Twelve', 'nobody fell to the Twelfth Toll']);
+    const rb = by((s) => s.raisedN || 0); if (rb.v >= 2) aw.push(['Rung Back', `${g.members[rb.i].name}: raised ${rb.v} times`]);
     const worst = Object.entries(g.hurtLog || {}).filter(([k]) => !/swat|Cracked|Final/.test(k)).sort((a, b) => b[1] - a[1])[0];
     if (worst) aw.push(['Nemesis', `${worst[0]}: ${worst[1]} damage taken`]);
     if (!win && lastDown.length) aw.push(['Last words', lastDown[0]]);

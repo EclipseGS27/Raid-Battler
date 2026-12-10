@@ -281,13 +281,45 @@ export class Vfx {
       if (grow) { const s = size * (1 + grow * k); m.scale.set(s, 1, s); }
     });
   }
-  // glowing floor cracks that cool from orange to dark
+  // glowing floor fissures that cool from orange to dark: chunky faceted wedges (no hairlines), matching
+  // the low-poly world. A dark wedge per ray with a narrower molten core inside it.
   cracks(pos, { size = 5, dur = 5, hot = 0xff7a2a, variant = 0 } = {}) {
-    const tn = variant ? 'cracks2' : 'cracks';
-    const rot = Math.random() * 6.28;
-    this.decal(pos, { tname: tn, size, color: 0x000000, alpha: 0.85, dur, rot, y: 0.022 });
-    const glow = this.decal(pos, { tname: tn, size: size * 1.01, color: hot, alpha: 1, blend: 'add', dur: dur * 0.5, rot, y: 0.026 });
-    return glow;
+    const g = new THREE.Group(); g.position.set(pos.x, 0.024, pos.z); g.renderOrder = 3;
+    const n = (variant ? 7 : 5) + Math.floor(Math.random() * 3), rot = Math.random() * 6.28, R = size / 2;
+    const dark = new THREE.MeshBasicMaterial({ color: 0x1a0c10, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+    const glow = new THREE.MeshBasicMaterial({ color: C(hot), transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -5 });
+    const wedge = (a, len, w0, inner) => {
+      // a zig-zag ray of 3 segments, tapering to a point
+      const pts = []; let x = 0, z = 0, ang = a;
+      const segs = 3, wl = [];
+      for (let k = 0; k <= segs; k++) { pts.push([x, z]); wl.push(w0 * (1 - k / segs) * inner); ang += (Math.random() - 0.5) * 0.7; x += Math.cos(ang) * len / segs; z += Math.sin(ang) * len / segs; }
+      const v = [];
+      for (let k = 0; k < segs; k++) {
+        const [x0, z0] = pts[k], [x1, z1] = pts[k + 1];
+        const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+        const a0 = [x0 + nx * wl[k], z0 + nz * wl[k]], b0 = [x0 - nx * wl[k], z0 - nz * wl[k]];
+        const a1 = [x1 + nx * wl[k + 1], z1 + nz * wl[k + 1]], b1 = [x1 - nx * wl[k + 1], z1 - nz * wl[k + 1]];
+        v.push(a0[0], 0, a0[1], b0[0], 0, b0[1], a1[0], 0, a1[1], b0[0], 0, b0[1], b1[0], 0, b1[1], a1[0], 0, a1[1]);
+      }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      return geo;
+    };
+    for (let k = 0; k < n; k++) {
+      const a = rot + (k / n) * Math.PI * 2 + (Math.random() - 0.5) * 0.5, len = R * (0.55 + Math.random() * 0.45), w = R * (0.07 + Math.random() * 0.04);
+      const md = new THREE.Mesh(wedge(a, len, w, 1), dark); g.add(md);
+      const mg = new THREE.Mesh(md.geometry.clone().scale(0.55, 1, 0.55), glow); mg.position.y = 0.003;
+      // the glow core is the same ray, shrunk toward the centre and thinner
+      g.add(mg);
+    }
+    // the crater: a faceted hexagon
+    const hex = new THREE.Mesh(new THREE.CircleGeometry(R * 0.16, 6).rotateX(-Math.PI / 2), dark); g.add(hex);
+    const hexG = new THREE.Mesh(new THREE.CircleGeometry(R * 0.1, 6).rotateX(-Math.PI / 2), glow); hexG.position.y = 0.004; g.add(hexG);
+    g.traverse((o) => { if (o.isMesh) o.userData.ownGeo = true; });
+    this.add(g, dur, (k) => {
+      dark.opacity = 0.85 * (k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1);
+      glow.opacity = Math.max(0, 1 - k * 2.2);
+    });
+    return g;
   }
   // a column/beam between two points: two crossed planes with a scrolling trace texture
   beam(from, to, { width = 1, color = 0xfff4d6, dur = 0.5, tname = 'trace_01', alpha = 1, grow = 0.2, shrinkW = true } = {}) {
@@ -397,7 +429,7 @@ export class Vfx {
   }
   _kill(obj) {
     this.scene.remove(obj);
-    obj.traverse((o) => { if (o.material) { o.material.dispose(); } });
+    obj.traverse((o) => { if (o.material) { o.material.dispose(); } if (o.userData.ownGeo) o.geometry.dispose(); });
   }
   clear() {
     for (const it of this.items) this._kill(it.obj);

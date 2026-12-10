@@ -742,6 +742,13 @@ export class Game {
     }
   }
 
+  onBossBurst() {
+    if (this.over !== 'victory' || this.burstDone) return;
+    this.burstDone = true;
+    audio.sfxAt('victory'); this.ui.flashWord('BELL SILENCED', 'gold'); this.ui.whiteout(0.5);
+    this.heroes.forEach((h, i) => { if (!this.st[i].down) h.cheer(); });
+  }
+
   _end(kind) {
     if (this.over) return;
     this.over = kind;
@@ -749,9 +756,11 @@ export class Game {
     this.tele.clear();
     audio.stopMusic(0.3);
     if (kind === 'victory') {
-      this.boss.kill(); audio.sfxAt('victory'); this.heroes.forEach((h, i) => { if (!this.st[i].down) h.cheer(); });
-      this.world.addTrauma(0.5);
-      this.ui.bossLine(BOSS_LINES.victory, { voice: true }); this.ui.flashWord('BELL SILENCED', 'gold');
+      // the killing blow: a beat of slow motion, one last dying toll, the bell shudders white-hot,
+      // and only when it bursts: the fanfare, the cheer and BELL SILENCED (see onBossBurst)
+      this.boss.kill(); this.slowmo = 0.9; this.freeze = Math.max(this.freeze, 0.12);
+      audio.sfxAt('toll', { big: true }); this.world.addTrauma(0.5);
+      this.ui.bossLine(BOSS_LINES.victory, { voice: true });
       this.world.cine?.({ dist: 0.75, height: 0.8, dur: 4, orbit: 0.5 });
     } else { audio.sfxAt('wipe'); this.ui.bossLine(BOSS_LINES.wipe); this.world.tint(0x6a5a8a, 2); }
     setTimeout(() => { if (!this.disposed) this.ui.fightOver(this); }, kind === 'victory' ? 4200 : 2400);
@@ -830,6 +839,7 @@ export class Game {
     const t = this.t;
     let dt = rawDt;
     if (this.freeze > 0) { this.freeze -= rawDt; dt = rawDt * 0.05; }
+    else if (this.slowmo > 0) { this.slowmo -= rawDt; dt = rawDt * 0.3; }
     for (let i = 0; i < this.n; i++) {
       const s = this.st[i], h = this.heroes[i];
       if (this.owns(i)) { h.pos.set(s.x, 0, s.z); h.targetRot = s.rot; h.update(dt, { moving: s.moving }); }

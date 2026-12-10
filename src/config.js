@@ -18,10 +18,10 @@ export const GCD = 1.5;
 export const CLASSES = {
   guard:   { name: 'Guard', role: 'Tank', model: 'knight', hp: 150, dps: 8, range: 3.2, color: '#4da3ff',
              keep: ['1H_Sword', 'Round_Shield', 'Knight_Helmet', 'Knight_Cape'], attack: '1H_Melee_Attack_Chop',
-             blurb: 'Holds the Warden\'s attention and soaks its swats. Covers allies from the Hammer.',
+             blurb: 'Holds the Warden\'s attention and soaks its swats. Covers allies from the Stonefist.',
              skills: [
                { id: 'combo', name: 'Bronze Edge', gcd: true, combo: [1.1, 1.3, 1.9], text: '3-hit combo' },
-               { id: 'cover', name: 'Cover', cd: 12, text: 'Take the next Hammer for a nearby ally (4 s)' },
+               { id: 'cover', name: 'Cover', cd: 12, text: 'Take the next Stonefist for a nearby ally (4 s)' },
                { id: 'rampart', name: 'Rampart', cd: 25, text: 'Take 50% less damage for 8 s' },
                { id: 'rally', name: 'Rally', cd: 40, text: 'Allies within 8 m take 20% less damage for 10 s' },
              ], lb: { name: 'Bronze Wall', text: 'Whole party takes 70% less damage for 8 s' } },
@@ -33,7 +33,7 @@ export const CLASSES = {
                { id: 'mend', name: 'Mend', gcd: true, heal: 42, text: 'Heal the most hurt ally within 14 m' },
                { id: 'ward', name: 'Ward', cd: 15, text: 'Shield allies within 6 m (absorbs 40)' },
                { id: 'raise', name: 'Raise', cd: 30, text: 'Revive the nearest fallen ally within 12 m' },
-             ], lb: { name: 'Pulse of Life', text: 'Revive and fully heal the whole party' } },
+             ], lb: { name: 'Dawn Chorus', text: 'Revive and fully heal the whole party' } },
   striker: { name: 'Striker', role: 'Melee', model: 'barbarian', hp: 115, dps: 13, range: 3.2, color: '#ff6fb5',
              keep: ['2H_Axe', 'Barbarian_Hat', 'Barbarian_Cape'], attack: '2H_Melee_Attack_Chop',
              blurb: 'Highest damage, up close. Dash in and out between attacks.',
@@ -51,7 +51,7 @@ export const CLASSES = {
                { id: 'volley', name: 'Volley', cd: 10, text: 'Hit every skeleton within 10 m for 45' },
                { id: 'snipe', name: 'Snipe', cd: 15, pot: 4.5, text: 'Heavy ranged hit' },
                { id: 'barrage', name: 'Barrage', cd: 60, text: 'Shots hit twice for 10 s' },
-             ], lb: { name: 'Bellbreaker', text: 'A huge hit on the Warden' } },
+             ], lb: { name: 'Clockstopper', text: 'A huge hit on the Warden' } },
 };
 export const SECOND_WIND = { cd: 60, heal: 0.3, name: 'Second Wind' };
 // which KayKit animation each move plays
