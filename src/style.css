@@ -389,7 +389,7 @@ kbd{display:inline-block;border:1px solid var(--line);border-bottom-width:3px;bo
 .tollCount.late{color:#ff6a3a}
 .tollCount.last{color:#fff;font-size:clamp(70px,12vw,160px);text-shadow:0 0 50px #ff2a00,0 6px 0 #4a0d08}
 .tollCount.show{animation:toll .62s ease-out forwards}
-@keyframes toll{0%{opacity:0;transform:translate(-50%,-50%) scale(1.6)}18%{opacity:1;transform:translate(-50%,-50%) scale(1)}70%{opacity:.9}100%{opacity:0;transform:translate(-50%,-50%) scale(.92)}}
+@keyframes toll{0%{opacity:0;transform:translate(-50%,-50%) scale(1.6)}18%{opacity:1;transform:translate(-50%,-50%) scale(1)}70%{opacity:.9}100%{opacity:.55;transform:translate(-50%,-50%) scale(.92)}}
 .downNote{top:21%;bottom:auto;padding:8px 18px;max-width:min(460px,92vw);background:rgba(24,8,12,.9);border:2px solid #a8202a;box-shadow:0 6px 24px rgba(0,0,0,.6)}
 .downNote b{display:block;font-size:17px;color:#ff8a7a;letter-spacing:.04em}
 .downNote span{display:block;font-size:14px;color:#ffe1c4;margin-top:2px}
@@ -472,3 +472,26 @@ body.fightDone .hud .cast,body.fightDone .hud .nextUp,body.fightDone .hud .hotba
 .teach b+span+b{margin-top:8px}
 body.inFight.teaching #view{filter:saturate(.55)}
 .gradeBig.wipe.close{color:#ffd166;text-shadow:0 0 18px rgba(255,180,60,.7)}
+
+/* Twelfth Toll HUD mode */
+.tollPips,.mitList{display:none}
+body.tollMode .nextUp{display:none}
+body.tollMode .cast{width:min(760px,80%)}
+body.tollMode .cast i{background:linear-gradient(90deg,#5a0a04,#ff2a00 55%,#ffcf6a);box-shadow:0 0 18px rgba(255,60,0,.95)}
+body.tollMode .tollPips{display:flex;justify-content:center;gap:5px;margin-top:8px}
+.tollPips i{width:14px;height:14px;transform:rotate(45deg);background:rgba(30,10,8,.85);border:2px solid #7a3a20;transition:background .15s,box-shadow .15s}
+.tollPips i.on{background:#ffb04d;border-color:#ffe0a0;box-shadow:0 0 10px #ff7a1a}
+.tollPips i.on.late{background:#ff3a1a;box-shadow:0 0 14px #ff2a00}
+body.tollMode .mitList{display:flex;justify-content:center;gap:8px;margin-top:7px;font-size:16px;font-weight:800;text-shadow:0 1px 2px #000,0 0 6px #000}
+.mitList span.ok{color:#7dffb0}.mitList span.no{color:#ff7a6a}.mitList b{color:rgba(255,236,214,.5)}
+.mitList span.mine{animation:mitPulse .7s ease-in-out infinite alternate}
+@keyframes mitPulse{to{color:#fff;text-shadow:0 0 10px #ff3a1a,0 1px 2px #000}}
+body.tollMode .tollCount{top:29%}body.tollMode .tollLine{top:41%}
+
+/* core open: the boss bar runs molten */
+.bossBar.molten .hp i{background:linear-gradient(90deg,#ff5a1f,#ffd04d,#fff3c4,#ffd04d,#ff5a1f);background-size:200% 100%;animation:molten 2s linear infinite;box-shadow:0 0 14px rgba(255,120,30,.9)}
+.bossBar.molten #bossPct{color:#fff3c4;text-shadow:0 0 8px #ff5a1f,0 1px 2px #000}
+@keyframes molten{to{background-position:-200% 0}}
+/* kill cam: the HUD steps aside for the bell's death */
+.hud>*{transition:opacity .4s}
+body.killcam .hud>*:not(.whiteout):not(.phaseCard):not(.flashWord):not(.bossLine){opacity:0}

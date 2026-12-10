@@ -164,6 +164,7 @@ export class UI {
 
   // ---------- fight HUD ----------
   fightStart(game) {
+    this._tollMode = false; this._pipK = -1; this._molten = null; this._killcam = null; document.body.classList.remove('killcam'); this._mit = ''; document.body.classList.remove('tollMode'); $('tollCount')?.classList.remove('show');
     clearTimeout(this.gradeT);
     this.game = game;
     this.show('hud');
@@ -194,7 +195,9 @@ export class UI {
     this.chip = Math.max(hp, this.chip - 0.0025);
     $('bossHp').style.transform = `scaleX(${hp})`;
     $('bossChip').style.transform = `scaleX(${this.chip})`;
-    $('bossPct').textContent = (hp * 100).toFixed(hp < 0.1 ? 1 : 0) + '%';
+    $('bossPct').textContent = (hp * 100).toFixed(hp < 0.1 ? 1 : 0) + '%' + (g.coreOpen && !g.over ? '  ·  CORE +50%' : '');
+    if (!!g.coreOpen !== this._molten) { this._molten = !!g.coreOpen; document.querySelector('.bossBar')?.classList.toggle('molten', this._molten); }
+    const kc = g.over === 'victory'; if (kc !== this._killcam) { this._killcam = kc; document.body.classList.toggle('killcam', kc); }
     $('timer').textContent = `${fmtTime(Math.max(0, t))} / ${fmtTime(g.enrageAt)}`;
     // cast bar: everyone sees the name and the fill, starting when the telegraph appears
     const next = g.groups.find((gg) => gg.t > t);
@@ -209,6 +212,25 @@ export class UI {
       $('castLeft').textContent = (next.t - t).toFixed(1);
       cast.classList.toggle('blue', next.mechs.some((m) => m.rev));
     } else cast.classList.remove('on');
+    // the Twelfth Toll gets its own HUD: twelve pips and what the party has up against it
+    const tollMode = !!(next && next.mechs[0].kind === 'toll12' && t > 0 && !g.over && next.t - t <= g.castLead(next));
+    if (tollMode !== this._tollMode) {
+      this._tollMode = tollMode; document.body.classList.toggle('tollMode', tollMode);
+      clearTimeout(this.tollHideT);
+      if (!tollMode) this.tollHideT = setTimeout(() => $('tollCount')?.classList.remove('show'), g.over ? 0 : 2400);
+    }
+    if (tollMode) {
+      const k = g.tollK || 0;
+      if (k !== this._pipK) { this._pipK = k; [...$('tollPips').children].forEach((p, j) => p.className = j < k ? (j >= 9 ? 'on late' : 'on') : ''); }
+      const up = (cls) => g.members.some((m, j) => m.cls === cls && !g.st[j].down);
+      const myCls = g.members[g.me].cls, items = [];
+      if (up('medic')) items.push(['Ward', g.st.some((o) => o.wardUntil >= t && o.wardFor.length), myCls === 'medic']);
+      if (up('guard')) items.push(['Rally', g.st.some((o) => o.rallyUntil > t), myCls === 'guard'], ['Rampart', g.members.some((m, j) => m.cls === 'guard' && g.st[j].rampUntil > t), myCls === 'guard']);
+      const lb = g.lbGauge(), wall = g.wallUntil > t;
+      items.push(['Bronze Wall', wall, myCls === 'guard' && lb >= 100, wall ? '' : lb >= 100 ? ' (R!)' : ` (LB ${Math.floor(lb)}%)`]);
+      const html = items.map(([n, ok, mine, extra = '']) => `<span class="${ok ? 'ok' : 'no'}${!ok && mine ? ' mine' : ''}">${n}${extra} ${ok ? '✓' : '✗'}</span>`).join('<b>·</b>');
+      if (html !== this._mit) { $('mitList').innerHTML = html; this._mit = html; }
+    }
     if (g.diffId !== 'savage' && t > 0 && !g.over) {
       const up = g.groups.filter((gg) => gg.t > t && (gg.t - t > g.castLead(gg)) && gg.t - t < 22).slice(0, 2);
       const nh = up.map((gg) => `<span>${esc(gg.mechs.map((m) => mechName(m)).join(' + '))} <b>${Math.ceil(gg.t - t - g.castLead(gg))}</b></span>`).join('');
