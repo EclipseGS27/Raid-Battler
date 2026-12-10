@@ -457,7 +457,11 @@ body.inFight.meDown #view{filter:saturate(.35) brightness(.85)}
 .optRow small{display:block;font-weight:400;font-size:12px;color:var(--mute)}
 .optRow .seg{flex-shrink:0}
 body.capBox .bossLine{background:rgba(10,4,12,.78);padding:6px 16px 8px;border-radius:10px}
-.hud .party,.hud .hotbar,.hud .bossBar,.hud .bossLine{zoom:var(--hud,1)}
+.panel,.titleCard,.introInner{zoom:var(--auto,1)}
+.hud .party,.hud .hotbar,.hud .bossBar,.hud .bossLine,.hud .lb,.hud .selfBar,.hud .downNote,.hud .toasts,.hud .countdown,.hud .teach,.hud .tollLine{zoom:calc(var(--auto,1)*var(--hud,1))}
+/* the HUD steps back for the kill / wipe */
+body.fightDone .hud .cast,body.fightDone .hud .nextUp,body.fightDone .hud .hotbar,body.fightDone .hud .lb,body.fightDone .hud .selfBar{opacity:0;transition:opacity .4s}
+.gradeBig.wipe small{font-size:.32em;display:block;line-height:1;margin-top:-.2em}
 
 /* Story's lesson card (time slows while it is up) */
 .teach{position:absolute;left:50%;top:150px;transform:translateX(-50%);max-width:min(560px,90vw);padding:10px 20px 12px;border-radius:12px;background:rgba(16,8,22,.9);border:2px solid var(--brass2);box-shadow:0 0 0 4px rgba(255,208,77,.15),0 10px 30px rgba(0,0,0,.6);text-align:center;opacity:0;pointer-events:none;transition:opacity .25s}
@@ -467,3 +471,4 @@ body.capBox .bossLine{background:rgba(10,4,12,.78);padding:6px 16px 8px;border-r
 .teach span{display:block;font-size:15px;color:#ffe9d2;margin-top:2px}
 .teach b+span+b{margin-top:8px}
 body.inFight.teaching #view{filter:saturate(.55)}
+.gradeBig.wipe.close{color:#ffd166;text-shadow:0 0 18px rgba(255,180,60,.7)}

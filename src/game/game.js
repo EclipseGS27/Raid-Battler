@@ -579,7 +579,7 @@ export class Game {
     const waited = s.lbFullSince >= 0 && this.t - s.lbFullSince > (humanParty ? 12 : 1);
     // save the bar for the Twelfth Toll when there is a Guard to spend it
     const guardUp = this.st.some((o, j) => !o.down && this.members[j].cls === 'guard');
-    const holdFor12 = guardUp && m.cls !== 'guard' && !(m.cls === 'medic' && this.st.filter((o) => o.down).length >= 2) && this.toll12G && !this.resolved.has(this.toll12G.mechs[0].id) && this.toll12G.t - this.t < 50;
+    const holdFor12 = guardUp && m.cls !== 'guard' && !(m.cls === 'medic' && this.st.filter((o) => o.down).length >= 2) && this.toll12G && !this.resolved.has(this.toll12G.mechs[0].id);   // offensive LBs wait for the core burn
     if (full && waited && !holdFor12 && !soon(['cleave', 'inout', 'spread', 'stack', 'towers', 'buster'], 2.5)) {
       const downs = this.st.filter((o) => o.down).length;
       if (m.cls === 'medic' && downs >= 2) this.useLb(i);
@@ -667,6 +667,11 @@ export class Game {
           audio.sfxAt('toll', { big: k >= 10 });
           this.fx.shockwave(0, 0, 1, 3 + k * 0.7, 0.7, k >= 10 ? 0xff2a00 : 0xff7a1a);
           this.world.addTrauma(0.05 + k * 0.025);
+          // Savage: X and XI land for real, so mitigation has to be up before the twelfth, not on it
+          if (this.diffId === 'savage' && k >= 10) {
+            for (let i = 0; i < this.n; i++) if (this.owns(i)) this._damage(i, 20 * this.diff.dmg, `the ${k === 10 ? 'tenth' : 'eleventh'} toll`, null);
+            this.world.tint(0xff2a00, 0.5);
+          }
         }
         this.boss.charge = Math.max(this.boss.charge, (t - start) / lead);
         const me = this.st[this.me];
@@ -759,7 +764,7 @@ export class Game {
     let k = 1;
     if (this.members[i].cls === 'guard') k *= 0.85;
     if (s.rampUntil > this.t) k *= 0.5;
-    if (this.wallUntil > this.t) k *= 0.3;
+    if (this.wallUntil > this.t) k *= this.diffId === 'savage' ? 0.5 : 0.3;
     for (let j = 0; j < this.n; j++) { const o = this.st[j]; if (o.rallyUntil > this.t && o.rallyFor.includes(i)) { k *= 0.8; break; } }
     return k;
   }
@@ -799,7 +804,7 @@ export class Game {
       this.heroes[i].setDown(true);
       audio.sfxAt('ko');
       if (i === this.me) { this.freeze = 0.15; try { navigator.vibrate?.(80); } catch (e) { /* */ } }
-      this.ui.toast(`${this.members[i].name} is down: ${reason}`, 'bad');
+      this.ui.toast(`${i === this.me ? 'You are' : this.members[i].name + ' is'} down: ${reason}`, 'bad');
       this._bark(i, 'death', true);
       if (m?.kind !== 'enrage' && m?.kind !== 'toll12' && !this.over) this._quip('death', 0.55, false, QUIPS.deathBy[this.members[i].cls]);
     }
@@ -823,7 +828,7 @@ export class Game {
     if (!this.boss.action) this.boss.play('swat', this.t, { target: p });
     FX.hit(this.vfx, V3(p.x, p.z, 1.1), 0xff7a3a, 1.2);
     const tank = this.members[tgt].cls === 'guard';
-    if (this.owns(tgt)) this._damage(tgt, (tank ? 13 : 22) * this.diff.dmg, tank ? 'the Warden\'s swat' : 'the Warden\'s swat (no Guard holding it)', null);
+    if (this.owns(tgt)) this._damage(tgt, (tank ? 16 : 22) * this.diff.dmg, tank ? 'the Warden\'s swat' : 'the Warden\'s swat (no Guard holding it)', null);
     audio.sfxAt('impact', { vol: tgt === this.me ? 1 : 0.35 });
   }
 
@@ -976,7 +981,7 @@ export class Game {
     if (s.gone) { s.gone = false; }
     const [x, z, rot, moving, down, hp, ak] = pr.s;
     s.x = +x || 0; s.z = +z || 0; s.rot = +rot || 0; s.moving = !!moving; s.hp = +hp || 0;
-    if (!!down !== s.down) { s.down = !!down; this.heroes[i].setDown(s.down); if (s.down) { audio.sfxAt('ko'); this.ui.toast(`${this.members[i].name} is down`, 'bad'); } else audio.sfxAt('revive'); }
+    if (!!down !== s.down) { s.down = !!down; this.heroes[i].setDown(s.down); if (s.down) { audio.sfxAt('ko'); this.ui.toast(`${i === this.me ? 'You are' : this.members[i].name + ' is'} down`, 'bad'); } else audio.sfxAt('revive'); }
     if (typeof ak === 'number') s.ak = ak;
     s.an = typeof pr.an === 'string' ? pr.an : null;
     s.dm = +pr.dm || 0;

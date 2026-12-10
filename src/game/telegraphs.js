@@ -278,7 +278,7 @@ export class Telegraphs {
         const ring = new THREE.Mesh(this.geo.ring, mat(RED, 0.95, true)); ring.scale.setScalar(1.25); ring.renderOrder = 3;
         s.add(o, ring);
         const mk = headMarker('buster', 2);
-        if (caller) { const l = makeLabel(`${name(m.target)} RUN OUT`, { color: '#fff', bg: '#ff5a1f', scale: 0.9 }); l.position.set(0, 5.3, 0); s.add(l); }
+        if (caller) { const l = makeLabel(m.tank ? `TANKBUSTER · ${name(m.target)}` : `${name(m.target)} RUN OUT`, { color: '#fff', bg: '#ff5a1f', scale: 0.9 }); l.position.set(0, 5.3, 0); s.add(l); }
         G.add(s, mk); G.position.y = 0.05;
         return { group: G, update: (k, after, c, since, age) => {
           const P = c.pos(m.target); s.position.set(P.x, 0, P.z); mk.position.x = P.x; mk.position.z = P.z;

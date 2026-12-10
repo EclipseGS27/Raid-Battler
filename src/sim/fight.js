@@ -164,9 +164,9 @@ export function resolveMech(m, ctx) {
       const k = m.target;
       if (!ctx.alive[k]) break;
       const tp = P[k];
-      const guard = ctx.members.findIndex((mm, i) => i !== k && mm.cls === 'guard' && ctx.alive[i] && (ctx.coverUntil[i] ?? -1) >= m.t && dist(P[i].x, P[i].z, tp.x, tp.z) < 3.6);
+      const guard = ctx.members.findIndex((mm, i) => i !== k && mm.cls === 'guard' && ctx.alive[i] && (ctx.coverUntil[i] ?? -1) >= m.t && dist(P[i].x, P[i].z, tp.x, tp.z) < 10);   // Cover is a 10 m tether, so the target can still run out
       if (guard >= 0) hit(guard, DMG.busterCovered, 'covered the buster');
-      else hit(k, DMG.buster, 'Stonefist');
+      else hit(k, m.tank ? DMG.busterTank : DMG.buster, 'Stonefist');
       for (let i = 0; i < n; i++) if (i !== k && i !== guard && dist(P[i].x, P[i].z, tp.x, tp.z) < 3) hit(i, 40, 'Stonefist splash');
       break;
     }

@@ -33,7 +33,10 @@ const prefs = { name: store.get('name', ''), cls: store.get('cls', 'guard'), lea
 if (!DIFFS[prefs.diff]) prefs.diff = 'normal';
 let lastSolo = null;
 
-addEventListener('resize', () => world?.resize());
+// menus and HUD scale up with the window (1920x1080 ~1.42, 2560x1440 1.6)
+const uiScale = () => document.documentElement.style.setProperty('--auto', Math.min(1.6, Math.max(1, Math.min(innerWidth / 1280, innerHeight / 760))).toFixed(3));
+uiScale();
+addEventListener('resize', () => { world?.resize(); uiScale(); });
 const GFX = { high: 2, medium: 1, low: 0, auto: 2 };
 world?.setQuality(params.get('lowfx') ? 0 : GFX[opts.graphics] ?? 2);
 ['s1', 's2', 's3', 's4'].forEach((k) => input.bindButton($(k), k));
@@ -155,6 +158,7 @@ $('bCopy').onclick = async () => {
 
 function openSetup(m) {
   mode = m;
+  $('setupTitle').textContent = m === 'daily' ? `Daily Toll · ${today()}` : 'Solo raid';
   $('setupNote').textContent = m === 'daily' ? `Daily Toll · ${today()} · Normal. Same attacks, sides and targets for everyone today. Pick your class.` : 'Pick your class. Bots fill the other three roles.';
   $('diffPick').parentElement.style.display = m === 'daily' ? 'none' : '';
   $('nameIn').value = prefs.name;
@@ -164,6 +168,7 @@ function openSetup(m) {
   ui.show('setup');
 }
 function pullNote() {
+  if (mode === 'daily') { const log = dailyLog(); $('pullNote').textContent = log.length ? `Today: ${log.length} pull${log.length > 1 ? 's' : ''}${log.some((r) => r.win) ? ', cleared' : `, best: Warden at ${Math.min(...log.map((r) => r.pct)).toFixed(1)}%`}.` : 'Normal difficulty. Everyone gets the same fight today.'; return; }
   const p = store.get('pulls.' + prefs.diff, 0), b = store.get('best.' + prefs.diff, null), c = store.get('clears.' + prefs.diff, 0);
   $('pullNote').textContent = p ? `${DIFFS[prefs.diff].name}: ${p} pull${p > 1 ? 's' : ''} so far · ${c ? `${c} clear${c > 1 ? 's' : ''}` : `best: Warden at ${b?.toFixed(1)}%`}. The attack order is the same every pull: learn it.` : `${DIFFS[prefs.diff].name}: the attack order is the same every pull, so you can learn it. Sides and targets change.`;
 }
@@ -234,7 +239,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && game && !game.over) $('bQuit').click();
   // R: pull again straight from the results (solo), or skip the wipe pause
   if ((e.key === 'r' || e.key === 'R') && !e.repeat && game && !game.s.online && game.over && !e.target.closest?.('input')) {
-    if (ui.current === 'results' || game.overT > 0.8) $('bRetry').click();
+    if (ui.current === 'results' || (game.over !== 'victory' && game.overT > 0.8)) $('bRetry').click();
   }
 });
 

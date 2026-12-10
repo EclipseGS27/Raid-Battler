@@ -7,6 +7,7 @@ import { opts as OPTS, flashK } from '../options.js';
 import { icon } from './skin.js';
 
 const $ = (id) => document.getElementById(id);
+const CAST_VERB = { spread: 'spread out', stack: 'stack up', towers: 'one per pillar' };
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 const ROLE_BADGE = { Tank: ['T', '#3d7bd9'], Healer: ['H', '#2fa86a'], Melee: ['D', '#c9433a'], Ranged: ['D', '#c9433a'] };
 // plain-language advice for whatever just knocked you down
@@ -19,7 +20,8 @@ export function deathTip(reason = '', kind = '') {
   if (/Concord/.test(reason)) return 'Concord: everyone stands together on the marked player to split the hit.';
   if (/Belfry|tower/i.test(reason)) return 'Belfry Pillars: each pillar needs one player standing in it, or everyone gets hurt.';
   if (/splash/.test(reason)) return 'Stonefist splashes 3 m around its target. Give them room.';
-  if (/Stonefist/.test(reason)) return 'Stonefist: run away from the group. Guard: Rampart, or Cover the target.';
+  if (/Stonefist/.test(reason)) return 'Stonefist: in phase 1 it hits the Guard, so Rampart it. Later its target runs out, and the Guard can Cover them.';
+  if (/tenth toll|eleventh toll/.test(reason)) return 'On Savage, tolls X and XI hit too. Get Ward and Rally up by the tenth strike, not the twelfth.';
   if (/Twelfth/.test(reason)) return 'The Twelfth Toll: Ward, Rally, Rampart and Bronze Wall right before the twelfth strike.';
   if (/no Guard/.test(reason)) return 'The Warden swats whoever is closest. Let the Guard stand in front of it.';
   if (/swat/.test(reason)) return 'The Warden\'s swats add up. Medic: keep the Guard topped up.';
@@ -59,7 +61,7 @@ export class UI {
   }
 
   diffPicker(el, selected, onPick) {
-    const notes = { story: 'The bell rings slowly. Learn the hour. Gentle hits, long casts, your tower is marked for you.', normal: 'The hour as Vael heard it. Mistakes hurt and stack Vulnerability; a sloppy party meets the Final Toll.', savage: 'The bell remembers you too. Full damage, shorter casts, and blue Backswings hit the OTHER half.' };
+    const notes = { story: 'The bell rings slowly. Learn the hour. Gentle hits, long casts, your tower is marked for you.', normal: 'The hour as Vael heard it. Mistakes hurt and stack Vulnerability; a sloppy party meets the Final Toll.', savage: 'The bell remembers you too. Full damage, shorter casts, and blue Backswings hit the OTHER half. Tolls X and XI land too, and Bronze Wall holds back only half.' };
     el.innerHTML = Object.entries(DIFFS).map(([id, d]) => `<button data-d="${id}" aria-pressed="${id === selected}">${d.name}</button>`).join('');
     const note = $('diffNote');
     const set = (id) => { el.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.d === id)); if (note) note.textContent = notes[id]; onPick(id); };
@@ -181,6 +183,7 @@ export class UI {
 
   fightUpdate(g) {
     const t = g.t;
+    document.body.classList.toggle('fightDone', !!g.over);
     const cd = $('countdown');
     if (t < 0) {
       cd.classList.add('show');
@@ -200,7 +203,8 @@ export class UI {
       cast.classList.add('on');
       const lead = g.castLead(next);
       $('castFill').style.transform = `scaleX(${1 - (next.t - t) / lead})`;
-      const nm = next.mechs.map((m) => mechName(m)).join(' + ');
+      const hint = g.diffId !== 'savage';
+      const nm = next.mechs.map((m) => mechName(m) + (hint && CAST_VERB[m.kind] ? ` · ${CAST_VERB[m.kind]}` : '')).join(' + ');
       if (nm !== this._castName) { this._castName = nm; $('castText').textContent = nm; }
       $('castLeft').textContent = (next.t - t).toFixed(1);
       cast.classList.toggle('blue', next.mechs.some((m) => m.rev));
@@ -261,7 +265,7 @@ export class UI {
       const key = me.lastHitBy + me.deaths;
       if (key !== this._downKey) {
         this._downKey = key;
-        $('downWhy').textContent = `DOWN · ${me.lastHitBy || 'knocked out'}${me.lastHitAmt ? ` (-${me.lastHitAmt})` : ''}`;
+        $('downWhy').textContent = `DOWN · ${me.lastHitBy || 'knocked out'}${me.lastHitAmt ? ` · ${me.lastHitAmt >= 9000 ? 'lethal' : '-' + me.lastHitAmt}` : ''}`;
         $('downTip').textContent = deathTip(me.lastHitBy, me.lastKind);
       }
       const mi = g.members.findIndex((m, j) => m.cls === 'medic' && j !== g.me && !g.st[j].down);
@@ -291,7 +295,8 @@ export class UI {
     // a clear gets a letter after a beat of suspense; a wipe shows how far you got, not a scolding
     const ge = $('resGrade');
     if (win) { ge.textContent = '?'; ge.className = 'gradeBig suspense'; clearTimeout(this.gradeT); this.gradeT = setTimeout(() => { ge.textContent = grade; ge.className = 'gradeBig reveal g' + grade; audio.sfxAt(grade === 'S' ? 'perfect' : 'ok'); }, 800); }
-    else { ge.textContent = `${Math.round(pct)}%`; ge.className = 'gradeBig wipe'; }
+    else if (pct < 5) { ge.innerHTML = `${pct.toFixed(1)}<small>% left</small>`; ge.className = 'gradeBig wipe close'; }
+    else { ge.innerHTML = `${Math.round(100 - pct)}<small>% down</small>`; ge.className = 'gradeBig wipe'; }
     // progress against your best pull
     const done = 1 - pct / 100, best = g.s.best;
     $('resProgFill').style.width = `${(done * 100).toFixed(1)}%`;
@@ -303,11 +308,20 @@ export class UI {
     const dl = g.deathLog || [];
     const why = $('resWhy');
     if (!win && dl.length) {
+      const early = dl.filter((d) => !/Final Toll/.test(d.reason));
+      if (pct < 5 && dl.some((d) => /Final Toll/.test(d.reason))) {
+        // a near miss is the story of the pull: say how close, and what the damage was lost to
+        const c2 = {}; for (const d of early) { const k = String(d.reason).replace(/ \(.*\)/, ''); c2[k] = (c2[k] || 0) + 1; }
+        const worst = Object.entries(c2).sort((a, b) => b[1] - a[1])[0];
+        why.innerHTML = `<b>So close. The Warden had ${pct.toFixed(1)}% left.</b><span>${early.length ? `${early.length} fall${early.length > 1 ? 's' : ''} before the Final Toll cost the damage it needed${worst ? `, most to ${esc(worst[0])}` : ''}. One clean pull takes it.` : 'Nobody fell. Squeeze in a little more damage: hold the Limit Break for the core.'}</span>`;
+        why.style.display = '';
+      } else {
       const counts = {}; for (const d of dl) { const k = String(d.reason).replace(/ \(.*\)/, ''); counts[k] = (counts[k] || 0) + 1; }
       const [top, n] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
       const first = dl[0];
       why.innerHTML = `<b>What killed us: ${esc(top)}${n > 1 ? ` ×${n}` : ''}</b><span>${esc(deathTip(dl.find((d) => d.reason.startsWith(top))?.reason || top))}</span><small>First fall: ${esc(g.members[first.i].name)} at ${fmtTime(first.t)} to ${esc(first.reason)}</small>`;
       why.style.display = '';
+      }
     } else if (win) {
       const t12 = g.coreOpen;
       why.innerHTML = `<b>${t12 ? 'You survived the Twelfth Toll' : 'The Warden fell before the Twelfth Toll'}</b><span>${deaths ? `${deaths} fall${deaths > 1 ? 's' : ''} on the way.` : 'Nobody fell. Flawless.'} ${g.diffId === 'story' ? 'Ready for Normal?' : g.diffId === 'normal' ? 'Savage awaits: the bell has learned your steps.' : ''}</span>`;
@@ -331,7 +345,7 @@ export class UI {
     if (!hits && win) aw.push(['Perfect Pitch', 'nobody took a big hit']);
     if (g.coreOpen && !(g.deathLog || []).some((d) => /Twelfth/.test(d.reason))) aw.push(['Twelve for Twelve', 'nobody fell to the Twelfth Toll']);
     const rb = by((s) => s.raisedN || 0); if (rb.v >= 2) aw.push(['Rung Back', `${g.members[rb.i].name}: raised ${rb.v} times`]);
-    const worst = Object.entries(g.hurtLog || {}).filter(([k]) => !/swat|Cracked|Final/.test(k)).sort((a, b) => b[1] - a[1])[0];
+    const worst = Object.entries(g.hurtLog || {}).filter(([k]) => !/swat|Cracked|Final|soaked|shared|clean|covered/.test(k)).sort((a, b) => b[1] - a[1])[0];
     if (worst) aw.push(['Nemesis', `${worst[0]}: ${worst[1]} damage taken`]);
     if (!win && lastDown.length) aw.push(['Last words', lastDown[0]]);
     this.awards = aw;

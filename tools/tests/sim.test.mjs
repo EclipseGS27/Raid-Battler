@@ -129,7 +129,7 @@ test('resolve towers: 1.7 m soak radius, empty tower penalty capped at 2', () =>
   const r = resolveMech({ kind: 'towers', towers, t: 1 }, ctxOf(M4, P));
   assert.deepEqual(r.dmg, [DMG.towerSoak + 2 * DMG.towerMiss, 2 * DMG.towerMiss, 2 * DMG.towerMiss, 2 * DMG.towerMiss]);
 });
-test('resolve buster: Cover counts at coverUntil == t and < 3.6 m; splash < 3 m; dead target = no hit', () => {
+test('resolve buster: Cover counts at coverUntil == t and < 10 m; splash < 3 m; dead target = no hit', () => {
   // members: 0 guard, 1 medic, 2 striker, 3 ranger; target 2
   const P = [{ x: 9, z: 3.59 }, { x: 9, z: -2.99 }, { x: 9, z: 0 }, { x: -9, z: 0 }];
   const m = { kind: 'buster', target: 2, t: 100 };
@@ -137,7 +137,7 @@ test('resolve buster: Cover counts at coverUntil == t and < 3.6 m; splash < 3 m;
   assert.deepEqual(r.dmg, [DMG.busterCovered, 40, 0, 0]);
   r = resolveMech(m, ctxOf(M4, P, { coverUntil: [99.99, -99, -99, -99] }));
   assert.deepEqual(r.dmg, [0, 40, DMG.buster, 0], 'expired Cover -> target eats it and the guard eats splash? guard at 3.59 m is outside 3 m');
-  r = resolveMech(m, ctxOf(M4, [{ x: 9, z: 3.6 }, ...P.slice(1)], { coverUntil: [100, -99, -99, -99] }));
+  r = resolveMech(m, ctxOf(M4, [{ x: 9, z: 10 }, ...P.slice(1)], { coverUntil: [100, -99, -99, -99] }));
   assert.deepEqual(r.dmg, [0, 40, DMG.buster, 0]);
   r = resolveMech(m, ctxOf(M4, P, { alive: [true, true, false, true] }));
   assert.deepEqual(r.dmg, [0, 0, 0, 0]);

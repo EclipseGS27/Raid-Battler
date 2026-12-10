@@ -21,7 +21,7 @@ export const CLASSES = {
              blurb: 'Holds the Warden\'s attention and soaks its swats. Covers allies from the Stonefist.',
              skills: [
                { id: 'combo', name: 'Bronze Edge', gcd: true, combo: [1.1, 1.3, 1.9], text: '3-hit combo' },
-               { id: 'cover', name: 'Cover', cd: 12, text: 'Take the next Stonefist for a nearby ally (4 s)' },
+               { id: 'cover', name: 'Cover', cd: 12, text: 'Take the next Stonefist for an ally within 10 m (4 s)' },
                { id: 'rampart', name: 'Rampart', cd: 25, text: 'Take 50% less damage for 8 s' },
                { id: 'rally', name: 'Rally', cd: 40, text: 'Allies within 8 m take 20% less damage for 10 s' },
              ], lb: { name: 'Bronze Wall', text: 'Whole party takes 70% less damage for 8 s' } },
@@ -69,7 +69,7 @@ export const BOT_NAMES = ['Mira', 'Tobin', 'Sefa', 'Rook', 'Nell', 'Juno', 'Pax'
 
 export const DMG = {
   cleave: 150, inout: 70, spreadOverlap: 55, spreadBase: 10, stackTotal: 150, towerSoak: 20,
-  towerMiss: 35, buster: 78, busterCovered: 30, addRing: 30, toll12: 135,
+  towerMiss: 35, buster: 78, busterTank: 125, busterCovered: 30, addRing: 30, toll12: 135,
 };
 
 // Difficulty tiers. dmg scales DMG; lead scales how early the team sees a telegraph;
