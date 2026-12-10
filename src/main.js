@@ -8,6 +8,8 @@ import { Game } from './game/game.js';
 import { Input } from './ui/input.js';
 import { UI } from './ui/ui.js';
 import { audio } from './audio/audio.js';
+import { opts, setOpt, onOpt } from './options.js';
+import { setOmenPatterns } from './game/telegraphs.js';
 import { net } from './net/net.js';
 import { CLASSES, CLASS_IDS, BOT_NAMES, MAX_PARTY, DIFFS } from './config.js';
 import { randomSeed } from './util/rng.js';
@@ -32,7 +34,8 @@ if (!DIFFS[prefs.diff]) prefs.diff = 'normal';
 let lastSolo = null;
 
 addEventListener('resize', () => world?.resize());
-if (params.get('lowfx')) world?.setQuality(0);
+const GFX = { high: 2, medium: 1, low: 0, auto: 2 };
+world?.setQuality(params.get('lowfx') ? 0 : GFX[opts.graphics] ?? 2);
 ['s1', 's2', 's3', 's4'].forEach((k) => input.bindButton($(k), k));
 input.bindButton($('sWind'), 'wind');
 input.bindButton($('sRoll'), 'roll');
@@ -91,6 +94,35 @@ $('bSolo').onclick = () => openSetup('solo');
 $('bOnline').onclick = () => { if (net.available === false) return; $('nameIn2').value = prefs.name; $('codeIn').value = store.get('code', ''); $('joinErr').textContent = net.available ? '' : 'Still connecting…'; ui.show('joinS'); };
 $('bHow').onclick = () => $('howModal').classList.add('show');
 $('bHowClose').onclick = () => $('howModal').classList.remove('show');
+
+// ---------- options ----------
+const OPT_ROWS = [
+  ['graphics', 'Graphics', [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]],
+  ['shake', 'Screen shake', [[1, '100%'], [0.5, '50%'], [0, 'Off']]],
+  ['camera', 'Camera moves', [[true, 'On'], [false, 'Off']], 'Cinematic pushes on big moments'],
+  ['hitstop', 'Hit-stop', [[true, 'On'], [false, 'Off']], 'The freeze-frame on heavy hits'],
+  ['flashes', 'Flashes', [['full', 'Full'], ['reduced', 'Reduced'], ['off', 'Off']]],
+  ['patterns', 'Colour-blind omens', [[false, 'Off'], [true, 'Stripes']], 'Stripes on every damage area; red becomes magenta'],
+  ['voice', 'Warden voice', [[true, 'On'], [false, 'Captions only']]],
+  ['captionBox', 'Caption box', [[false, 'Off'], [true, 'On']]],
+  ['hud', 'HUD size', [[1, '100%'], [1.25, '125%'], [1.5, '150%']]],
+];
+function applyOpts() {
+  document.body.classList.toggle('capBox', !!opts.captionBox);
+  document.body.style.setProperty('--hud', opts.hud);
+  setOmenPatterns(opts.patterns);
+}
+function renderOpts() {
+  $('optGrid').innerHTML = OPT_ROWS.map(([k, label, vals, help]) => `<div class="optRow"><span>${label}${help ? `<small>${help}</small>` : ''}</span><div class="seg">${vals.map(([v, t]) => `<button data-k="${k}" data-v='${JSON.stringify(v)}' aria-pressed="${opts[k] === v}">${t}</button>`).join('')}</div></div>`).join('');
+  $('optGrid').querySelectorAll('button').forEach((b) => b.onclick = () => {
+    const k = b.dataset.k, v = JSON.parse(b.dataset.v);
+    setOpt(k, v); audio.sfxAt('click'); renderOpts();
+    if (k === 'graphics' && !game) world?.setQuality({ high: 2, medium: 1, low: 0, auto: 2 }[v]);
+  });
+}
+onOpt(applyOpts); applyOpts();
+$('bOpts').onclick = () => { renderOpts(); $('optsModal').classList.add('show'); };
+$('bOptsClose').onclick = () => $('optsModal').classList.remove('show');
 $('bMute').onclick = () => { prefs.muted = !prefs.muted; store.set('muted', prefs.muted); audio.setMuted(prefs.muted); $('bMute').textContent = prefs.muted ? 'Sound off' : 'Sound on'; };
 
 // ---------- solo setup ----------
@@ -111,7 +143,7 @@ function resultText(g) {
     const log = dailyLog(), won = log.findIndex((r) => r.win);
     return `One More Pull · Daily Toll ${today()}\n🔔 ${won >= 0 ? `Silenced the Bell on pull ${won + 1} (${fmtTime(log[won].t)})` : `Warden at ${Math.min(...log.map((r) => r.pct)).toFixed(1)}% after ${log.length} pull${log.length > 1 ? 's' : ''}`} as ${cls}\n${log.slice(0, 20).map(square).join('')}`;
   }
-  return `One More Pull · ${g.diff.name} · pull ${g.s.pull ?? 1}\n🔔 ${win ? `Silenced the Bell in ${fmtTime(g.t)}` : `Warden at ${pct.toFixed(1)}%`} as ${cls}${g.coreOpen ? ' · survived the Twelfth Toll' : ''}`;
+  return `One More Pull · ${g.diff.name} · pull ${g.s.pull ?? 1}\n🔔 ${win ? `Silenced the Bell in ${fmtTime(g.endT ?? g.t)}` : `Warden at ${pct.toFixed(1)}%`} as ${cls}${g.coreOpen ? ' · survived the Twelfth Toll' : ''}`;
 }
 $('bDaily').onclick = () => openSetup('daily');
 $('bCopy').onclick = async () => {
@@ -212,7 +244,7 @@ function saveResult(g) {
   const d = g.diffId, pct = (g.bossHp() / g.maxBossHp) * 100;
   if (g.s.mode === 'daily') {
     const day = g.s.day || today(), log = store.get('daily.' + day, []);
-    log.push({ win: g.over === 'victory', pct: +pct.toFixed(1), t: Math.round(g.t) }); store.set('daily.' + day, log);
+    log.push({ win: g.over === 'victory', pct: +pct.toFixed(1), t: Math.round(g.endT ?? g.t) }); store.set('daily.' + day, log);
   } else if (!g.s.online) {
     if (g.over === 'victory') store.set('clears.' + d, store.get('clears.' + d, 0) + 1);
     const b = store.get('best.' + d, null); if (b == null || pct < b) store.set('best.' + d, pct);
@@ -338,13 +370,15 @@ function autoStart(kind) {
 
 // ---------- frame loop ----------
 let last = performance.now();
-let perf = { acc: 0, n: 0, level: 2, checked: 0 };
+let perf = { acc: 0, n: 0, scale: 1 };
 function adaptQuality(dt) {
-  // drop resolution / shadows on slow devices
+  // Auto graphics: trade resolution for frame rate (live, no recompile); never touches shadows mid-fight
+  if (!world || opts.graphics !== 'auto' || params.get('lowfx')) return;
   perf.acc += dt; perf.n++;
   if (perf.acc < 2.5) return;
   const avg = perf.acc / perf.n; perf.acc = 0; perf.n = 0;
-  if (avg > 0.045 && perf.level > 0) { perf.level--; world.setQuality(perf.level); }
+  if (avg > 0.024 && perf.scale > 0.6) { perf.scale = Math.max(0.6, perf.scale - 0.15); world.setResScale(perf.scale); }
+  else if (avg < 0.0145 && perf.scale < 1) { perf.scale = Math.min(1, perf.scale + 0.1); world.setResScale(perf.scale); }
 }
 function frame(now) {
   const dt = (now - last) / 1000; last = now;

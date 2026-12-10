@@ -1,171 +1,165 @@
 # Round 4: performance and accessibility (desktop PC)
 
-**Scope.** The perf budget is a mid-range PC at 1080p and 60 fps (16.7 ms per frame): Intel Iris Xe or UHD 620 laptops, and a GTX 1060-class desktop. I tested the frozen build (`qa_dist4`) on port 8838 with Playwright and SwiftShader. Absolute times from that setup are not representative; the counts are. Scripts and shots are in `/tmp/qa4_perf/` (`perf.cjs`, `q2.cjs`, `q3.cjs`, `rm.cjs`, `*.png`). Note that `src/` is being edited live (game.js changed during this review), so line numbers are approximate; I give function names.
+**Budget:** 1080p at 60 fps (16.7 ms) on Iris Xe / UHD 620 laptops and GTX 1060-class desktops. I tested the frozen build (`qa_dist4`, port 8838) with Playwright and SwiftShader, so the absolute times are not representative; the counts are. Scripts, output and shots are in `/tmp/qa4_perf/`. `src/` was being edited during the review, so I cite functions rather than line numbers.
 
 ## Measurements
 
-| Moment | Draw calls | Triangles | Live particles | VFX meshes | Programs | Point lights | JS heap |
+| Moment | Draws | Tris | Particles | VFX meshes | Programs | Point lights | Heap |
 |---|---|---|---|---|---|---|---|
-| Idle, phase 1 (t 8) | 170 | 72k | 29 | 5 | 35 | 8 | 58 MB |
-| Phase 2 (t 101) | 193 | 71k | 67 | 15 | 34 | 8 | 58 MB |
-| Limit Break (t 102) | 190 | 71k | 92 | 13 | 37 | 8 | 59 MB |
-| Twelfth Toll cast (t 191) | 169 | 73k | 31 | 4 | 32 | 8 | 59 MB |
-| Toll lands / core opens (t 198) | **296** | 73k | 138 | **50** | 36 | 8 | 59 MB |
-| Quality 2 forced, 1920x1080, idle | 161 | 69k | | | 54 | 8 | |
+| Idle, phase 1 | 170 | 72k | 29 | 5 | 35 | 8 | 58 MB |
+| Phase 2 | 193 | 71k | 67 | 15 | 34 | 8 | 58 MB |
+| Limit Break | 190 | 71k | 92 | 13 | 37 | 8 | 59 MB |
+| Toll cast (t 191) | 169 | 73k | 31 | 4 | 32 | 8 | 59 MB |
+| Toll lands, core open | **296** | 73k | 138 | **50** | 36 | 8 | 59 MB |
+| Quality 2, 1920x1080, idle | 161 | 69k | | | 54 | 8 | |
 
-- **Load.** The build has 44 files and 19.10 MB on disk (11.3 MB gzipped). The title screen needs 8.7 MB decoded: 32 base64 GLB modules, the VFX textures, JS and CSS. The first fight needs 18.0 MB, because the sfx, orch and four music tracks are base64 inside JS modules. Headless timings: title at 14.7 s, Game object at 22.9 s, first fight frame at 35.5 s. On desktop broadband expect about 2-4 s to title. Base64 adds 33% and a per-byte `atob` loop (`assets.js loadAssets`).
-- **Triangles and draw calls are cheap.** About 70k triangles and 160-300 draws are trivial for a GTX 1060 and fine for Iris Xe. The GPU cost is in fragments, from lights, shadows and transparent overdraw. The hitches come from shader compiles (issues 3 and 4).
-- **`&lowfx=1`** gives 169 calls, quality 0, no shadows, DPR 1. In practice the auto-downgrade had already reached quality 0 without the flag (issue 4).
+- **Load:**
+  - The build is 44 files, 19.1 MB (11.3 MB gzipped).
+  - The title screen needs 8.7 MB: 32 base64 GLB modules plus textures, JS and CSS.
+  - The first fight needs 18.0 MB, because sfx, orch and four music tracks are base64 inside JS.
+  - Headless timings: title 14.7 s, first fight frame 35.5 s. On broadband desktop expect about 2-4 s to the title.
+- **Geometry is cheap:** about 70k triangles and 160-300 draw calls. The costs are fragments (lights, shadows, overdraw) and shader compiles.
+- **`&lowfx=1`** gives quality 0, no shadows, DPR 1 and 169 draws. The auto-downgrade reached quality 0 on its own anyway (issue 4).
 
 ## Ranked issues
 
-**1. BLOCKER (accessibility): with reduced motion on, the key callouts disappear.**
-`style.css:24` sets `animation:none` on everything under `prefers-reduced-motion`. But `.flashWord`, `.phaseCard` and `.tollCount` have a base `opacity:0` and become visible only through keyframes (`fw`, `pc`, `toll`). So these players never see:
-- "LIMIT BREAK READY" and "BRONZE WALL NOW!"
-- "25 SECONDS"
-- the phase cards, including "The Twelfth Toll: Survive it together"
+**1. BLOCKER: reduced motion hides the critical callouts.**
+`style.css` sets `animation:none` on `*` under `prefers-reduced-motion`. `.flashWord`, `.phaseCard` and `.tollCount` start at `opacity:0` and only become visible through keyframes. So these players never see:
+- "LIMIT BREAK READY", "BRONZE WALL NOW!" and "25 SECONDS"
+- the phase cards, including the Twelfth Toll instructions
 - the toll numerals
 
-RM_RESULT
+I verified it (`rm.cjs`): with reduced motion, `getAnimations()` returns 0 and opacity stays 0. Normally opacity is 1 at 300 ms.
 
-Meanwhile the JS ignores the preference: `world.reduceMotion` is read in `World.cine` but never assigned anywhere, so shake and camera moves still run.
+The JS ignores the setting too: `World.cine` checks `this.reduceMotion`, but nothing ever sets it.
 
-Fix:
-- In the reduced-motion block, add `.flashWord.show,.phaseCard.show,.tollCount.show{opacity:1;transform:translate(-50%,-50%)}` (`.phaseCard`: `transform:none`). The existing JS timeouts already remove `.show`.
-- In `main.js`, set `world.reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches` and listen for changes. Feed it into the Options defaults below.
+**Fix:**
+- In the media block, add `.flashWord.show,.tollCount.show{opacity:1;transform:translate(-50%,-50%)} .phaseCard.show{opacity:1}`. The JS timeouts already remove `.show`.
+- In `main.js`, set `world.reduceMotion` from `matchMedia('(prefers-reduced-motion: reduce)')` and listen for changes.
 
-**2. BLOCKER (photosensitivity): the Twelfth Toll and Final Toll impact flicker red and white at about 11 Hz.**
-In `bossfx.js` (case `toll12`/`enrage`), six full-arena rings are spawned 90 ms apart, alternating `0xffffff` and `0xff2a00` at alpha 1. They run additive, reach `ARENA_R+3`, and stack with:
-- a full-screen whiteout at 0.9 (`#fff6e0`)
+**2. BLOCKER: the Toll/Final Toll impact flashes red and white at about 11 Hz.**
+`BossFx` (case `toll12`/`enrage`) spawns 6 additive full-arena rings 90 ms apart, alternating `0xffffff` and `0xff2a00` at alpha 1. They stack with:
+- a 0.9 full-screen whiteout
 - `_burst` flashes up to 22 m wide
-- `world.tint(red)` and trauma 1
+- a red `world.tint`
 
-That is saturated red against white, more than 3 flashes per second, over most of the screen. It fails WCAG 2.3.1 and the Harding red-flash rule. `core.png` shows the aftermath: a fully red and white screen.
+That is saturated red flashing above 3 Hz over most of the screen, which fails WCAG 2.3.1 and Harding (`core.png`).
 
-Related problems:
-- The raidwide omen (`telegraphs.js`, case `shatter/toll12/enrage`) throbs its alpha between 0.10 and 1.0 with `sin(performance.now()/90)`. That is 1.77 Hz over the whole floor in saturated red, for 3.5-5 s per cast. It passes 3 Hz but is harsh, and it runs on wall-clock time, so it ignores hit-stop.
-- Phase 2 (`shatter`) also whites out.
+The raidwide omen also throbs alpha between 0.1 and 1.0 (`sin(performance.now()/90)`, 1.77 Hz) over the whole floor in red for 3.5-5 s. Phase 2 also whites out.
 
-Fix:
-- Make the rings one colour, spaced at least 0.35 s apart, or use a single ring.
-- Cap the whiteout at 0.6 and make it rise over 120 ms instead of starting at full.
-- Clamp the omen throb to 0.75-1.0 when the Flashes option is on Reduced. Add a Flashes option (spec below).
+**Fix:**
+- Use one ring colour, at least 0.35 s apart.
+- Cap the whiteout at 0.6 with a 120 ms rise.
+- Clamp the throb to 0.75-1.0.
+- Add a Flashes option.
 
-**3. MAJOR (desktop hitch): shader programs are deleted and recompiled about twice a second.**
-`renderer.info.programs` swung 32 → 34 → 37 → 32 continuously: 57 program creations in about 30 s of fight time (PROGRAM GROWTH in `perf.out`).
+**3. MAJOR hitch: shader programs are recompiled about twice a second.**
+`renderer.info.programs` oscillates between 32 and 37 all fight. `q3.cjs` (Striker, t 4-30) logged **57 program creations in 26 s**:
+- 47 are two `MeshBasicMaterial`+map variants, recreated in pairs every 0.5-1.5 s
+- 4 are omen `ShaderMaterial`s, rebuilt once per mechanic
+- 3 are sprite programs
 
-The cause: every effect makes its own material and disposes it when it ends:
-- `Vfx._mat`, `flash`, `ring`, `decal`, `beam`, `arc`, `projectile` (vfx.js)
-- `Fx.shockwave`, `flashDisc`, `slash`, `number`, `dust` (`fx.js`; dust uses a fresh **MeshStandardMaterial**)
-- every omen `ShaderMaterial`, plus `mat()` in telegraphs.js
+**Cause:** every effect allocates and disposes its own material:
+- `Vfx._mat`, `flash`, `ring`, `decal`, `beam`, `arc`, `projectile`
+- `Fx.shockwave`, `slash`, `number`, and `dust` (a fresh `MeshStandardMaterial`)
+- the omen and `mat()` materials in `Telegraphs`
 
-When the last material of a variant is disposed, three.js `releaseProgram` deletes the GL program, and the next effect compiles it again. Chrome's program cache softens repeats, but each relink is still a synchronous stall: about 1-10 ms on ANGLE/D3D11, worse on Firefox and Intel drivers. The first compile of a lit variant (8 point lights plus PCF soft shadows) costs about 20-100 ms on Iris Xe, and it lands mid-fight: first slam, first LB, phase 2, the toll.
+When the last material of a variant goes, three.js deletes the GL program, and the next hit relinks it. With Chrome's program cache each relink is a synchronous stall of about 1-10 ms on ANGLE/D3D11. A first-ever lit variant costs 20-100 ms on Iris Xe, and those land mid-fight: first slam, first LB, phase 2.
 
-Q3_RESULT
+**Fix:**
+- Cache one template material per `(texture, blend)` and give effects clones without disposing the template, or keep one hidden anchor mesh per variant.
+- Give `Fx.dust` a shared material.
+- Warm up during the 4 s drop: spawn each effect once off-camera, then `renderer.compileAsync(scene, camera)`.
+- Set `renderer.debug.checkShaderErrors = false` in production.
 
-Fix:
-- **(a)** Never let a variant's refcount reach 0. Keep one hidden anchor mesh per variant in the `Vfx` constructor, or better, cache materials per `(tname, blend, kind)`. Give each effect a material via `material.clone()` without ever disposing the template.
-- **(b)** Make `Fx.dust` reuse one shared material with opacity in vertex colour, or switch it to `MeshBasicMaterial`.
-- **(c)** Warm up during the 4 s drop: in `Game` constructor, spawn one of each effect off-camera, then `await renderer.compileAsync(scene, camera)`.
-- **(d)** Set `renderer.debug.checkShaderErrors = false` in production builds.
+**4. MAJOR hitch: auto-quality freezes the fight and overrides `lowfx`.**
+`adaptQuality` (`main.js`) drops a level when frames average over 45 ms for 2.5 s. `World.setQuality` then toggles shadows and sets `needsUpdate` on every material: about 35 recompiles in one frame (0.3-2 s), exactly while a big effect is already slow. Also:
+- 45 ms is the wrong trigger for 60 fps.
+- It never steps back up.
+- With `lowfx`, `perf.level` stays at 2, so the next downgrade calls `setQuality(1)` and turns shadows back **on**.
 
-**4. MAJOR (desktop hitch): the auto-quality switch freezes the game mid-fight and fights `&lowfx`.**
-`main.js adaptQuality` drops a level when the average frame exceeds 45 ms over 2.5 s. When it does, `World.setQuality`:
-- toggles `shadowMap.enabled`
-- disposes the shadow map
-- sets `needsUpdate` on **every** material
-
-That recompiles about 35 programs in one frame, a stall of 0.3-2 s, and it happens exactly while a big effect is already struggling. Other problems:
-- 45 ms (about 22 fps) is the wrong trigger for a 60 fps game.
-- Quality never steps back up.
-- `lowfx` calls `setQuality(0)`, but `perf.level` stays at 2, so the next slow window calls `setQuality(1)` and turns shadows back **on**.
-
-Fix:
-- Make the in-fight adaptation change only the pixel ratio, which needs no recompile.
-- Apply shadow and light changes only on the title screen or during the countdown.
+**Fix:**
+- In the fight, adapt only `setPixelRatio`.
+- Change shadows and lights only on the title screen or during the countdown.
 - Initialise `perf.level` from `world.quality`.
-- Expose a Graphics preset (spec below).
 
-**5. MAJOR (GPU, Iris Xe): eight point lights on every lit pixel, with DPR up to 2.**
-These are always in the scene:
-- 4 torch `PointLight`s
-- `bossLight`
-- 3 pooled VFX flash lights that sit at intensity 0 but are still evaluated
+**5. MAJOR GPU cost on Iris Xe: 8 point lights on every lit pixel, and DPR up to 2.**
+4 torch lights, `bossLight` and 3 VFX flash lights (idle at intensity 0, still evaluated) sit on top of hemi light and a 2048 PCF-soft shadow. The floor covers about 60% of the screen. `setPixelRatio(min(dpr,2))` plus MSAA means a 1080p laptop at 125-150% scaling renders up to 2880x1620.
 
-Add the hemisphere light and a 2048 PCF soft shadow. Every `MeshStandardMaterial` fragment, mostly the floor (about 60% of 1080p), loops over all of it.
+I estimate 10-14 ms GPU at idle on Iris Xe. Core-open overdraw (50 transparent meshes, a 19 m additive crack decal, the dome, smoke) pushes past 16.7 ms. A GTX 1060 copes.
 
-`World` constructor uses `setPixelRatio(min(dpr,2))`. A 1080p laptop at 125-150% scaling therefore renders 2400x1350 to 2880x1620 with MSAA. My estimate for Iris Xe is about 10-14 ms of GPU time at idle on High. Core-open overdraw takes it past 16.7 ms: 50 transparent effect meshes, a 19 m additive crack decal, the Bronze Wall dome, and 5-7 m smoke quads. A GTX 1060 has headroom.
+**Fix:**
+- Bake the torch pools into `_floorTexture` (4 fewer lights).
+- Use 1 VFX light.
+- Cap DPR at 1.5.
+- Medium quality: 1024 PCF shadows.
+- Stop `prepare()` from making all 90 props shadow casters; cast from heroes and boss only.
 
-Fix:
-- Paint the torch light pools into the `_floorTexture` canvas and keep only the glow sprites. That is −4 lights.
-- Cut `Vfx.lights` to 1.
-- Cap DPR at 1.5 on High.
-- Use PCF (not soft) at 1024 on Medium.
-- `assets.js prepare()` marks every prop as a shadow caster (90 casters). Limit casters to heroes and the boss.
+**6. MAJOR motion: shake, FOV punch, cine camera and hit-stop cannot be turned off.**
+There are about 40 `addTrauma` calls. Trauma 1 is a 0.35 m offset with 1.2° of roll at about 5 Hz. The Toll adds 12 pulses and a 10 s camera pull. See the Options spec.
 
-**6. MAJOR (motion comfort): no way to reduce shake, FOV punch, cinematic camera or hit-stop.**
-There are about 40 `addTrauma` calls. Trauma 1 means a 0.35 m offset and 1.2° of roll at about 5 Hz. The toll alone adds 12 trauma pulses plus a 10 s wide camera pull. `vibrate()` is also called on hits. Fix: add multipliers in `World.addTrauma`, `fovPunch` and `cine`, and in `Game` for `freeze` (spec below).
+**7. MAJOR colour vision: red omens vanish for protanopes.**
+Simulated with Viénot:
+- Buster and raidwide red `0xff2a1a` becomes `#746612` on the `#6e6578` floor, a ratio of 1.04:1. Only the rim reads.
+- Red, orange and gold collapse to olive (red vs orange 1.75:1).
+- Orange vs Savage blue survives (`#a18e00` vs `#80acff`). But "the blue half means the other side is hit", and the flip at −0.6 s, are signalled by colour only.
 
-**7. MAJOR (colour vision): red omens nearly vanish for protanopes.**
-Simulated (Viénot):
-- Red buster and raidwide fill `0xff2a1a` becomes `#746612` on the `#6e6578` floor: 1.04:1. Only the rim reads.
-- Red, orange and gold collapse to olive and yellow (protan red against orange: 1.75:1).
-- Orange against the Savage blue is a safe pair (`#a18e00` against `#80acff`). But "blue half means the other side is hit", and the flip at −0.6 s is signalled only by colour.
+**Fix:** add a `uPattern` uniform to the omen shader:
+- stripes on hit areas
+- chevrons into the hit half on reversed cleaves
+- a thicker white rim on red omens
+- optionally remap red to `0xff3d7f`
 
-Fix: add a Colour-blind omens mode with a `uPattern` uniform in `OMEN_FS`:
-- diagonal stripes for damage areas
-- chevrons pointing into the hit half on reversed cleaves
-- a white 2x rim on red omens
-- red changed to magenta-red `0xff3d7f`
+**8. MAJOR input: no remapping, and non-QWERTY layouts break.**
+`Input` reads `e.key`, so AZERTY loses WASD (arrows still work). Every action needs two hands, and the mouse can only strike.
 
-**8. MAJOR (input): no remapping, and non-QWERTY layouts break.**
-`input.js` reads `e.key`, so AZERTY and Dvorak lose WASD (the arrow keys still work). Every action needs two hands. The mouse only strikes; there is no click-to-move. Fix: switch to `e.code`, add a bindings table in localStorage, a Controls tab with Rebind, and presets (below).
+**Fix:** use `e.code`, a binding map in localStorage, and a Rebind UI with presets.
 
-**9. MINOR (perf): every damage number creates a canvas, a texture and a material.**
-`Fx.number → makeLabel` does this for each own hit and each heal; textures went from 82 to 91 during the run. Fix: a pre-rendered digit atlas with pooled sprites.
+**9. MINOR: each damage number builds a canvas, texture and material.**
+`Fx.number → makeLabel`: textures went from 82 to 91 during the run. **Fix:** a digit atlas with pooled sprites.
 
-**10. MINOR (perf): about 35 unconditional DOM writes per frame.**
-`ui.js fightUpdate` writes `textContent` for percentage, timer, cast time and party HP, `style.setProperty('--p')` on 6 slots, and classList toggles. During the countdown it rewrites `innerHTML` and calls `matchMedia` every frame. Fix: write only when the value changes, and update text at 10-15 Hz.
+**10. MINOR: `fightUpdate` makes about 35 unconditional DOM writes per frame.**
+These are `textContent`, `--p` on 6 slots and classList toggles. During the countdown it rewrites `innerHTML` and calls `matchMedia` every frame. **Fix:** write only on change, and update text at 10-15 Hz.
 
-**11. MINOR (perf): per-frame allocations cause small GC pauses.**
-- `World.update`: `new Vector3`
-- `Game._visuals`: a new `tele.update` context object, closures, `st.map`, a `Set`
-- `Trail.push`: clones and `pos.set([...])` arrays
-- `projectile`: `prev.clone()`
-- `Vfx.update`: two `filter`s
-- `Pool.add`: `shift()`
+**11. MINOR: per-frame allocations.**
+- `new Vector3` in `World.update`
+- the `tele.update` context, closures and `st.map` in `Game._visuals`
+- `Trail.push` clones and arrays
+- `projectile` `prev.clone()`
+- `Vfx.update` filters, and `Pool.add` `shift()`
 
-Fix: hoist scratch objects and use a ring buffer for pools.
+**Fix:** use scratch objects and ring buffers.
 
-**12. MINOR (captions): text is shown for every voiced line, but it is fixed and fragile.**
-`ui.js bossLine` shows "The Bell Warden" plus the text for 3.2 s, whatever the length or the speech duration. A new line replaces the old one, there is no `aria-live`, and there is no voice toggle in the UI (`ui.voice` exists but nothing sets it). Party HP numbers are 10 px white on green: 1.98:1.
+**12. MINOR captions.**
+Voiced lines are shown as text with the speaker name (good), but:
+- they are fixed at 3.2 s
+- a new line overwrites the previous one
+- there is no `aria-live`
+- there is no voice toggle (`ui.voice` is read but never set)
 
-Fix:
-- Show each line for `max(2.5 s, 0.07 s per character)`, or until speech `onend`.
-- Queue lines instead of replacing them.
-- Add `aria-live="polite"`.
-- Use a dark HP text colour.
+Party HP numbers are 10 px white on green, a ratio of 1.98:1.
 
-**13. MINOR:** the raidwide toll omen appears only 5 s before impact although the cast is 9 s, because `Telegraphs.update` skips any group where `g.t - 5 > t`. The music and model loading in issue "Load" above is worth trimming: fetch `.glb`/`.mp3` directly where the host allows, use `Uint8Array.fromBase64`, and load props and music after the title.
+**Fix:** hold each line for `max(2.5 s, 70 ms × characters)` or until speech ends, queue lines, and use dark HP text.
+
+**13. MINOR:**
+- The 9 s toll shows its floor omen only for the last 5 s: `Telegraphs.update` skips groups with `g.t − 5 > t`.
+- Loading: ship `.glb`/`.mp3` where the host allows, or decode with `Uint8Array.fromBase64`, and load props and music after the title.
 
 ## Options panel spec
 
-A cog on the title screen and in the fight menu (Esc). Stored in `localStorage` as `callit.opts`, applied in `main.js` boot, and live where noted.
+A cog on the title screen and in the Esc menu. Store it in `localStorage` (`callit.opts`) and apply it at boot. Defaults for the motion and flash rows follow `prefers-reduced-motion`.
 
 | Setting | Values (default) | Hook |
 |---|---|---|
-| Graphics | Auto / High / Medium / Low (Auto) | `World.setQuality`, applied only outside fights. High: DPR ≤1.5, 2048 PCFSoft. Medium: DPR 1, 1024 PCF, 2 torches. Low: no shadows, 0 torch lights, half particles (`Vfx.burst` already halves at q0) |
-| Resolution scale | 50-100% (100) | `renderer.setPixelRatio`, live |
-| Screen shake | 0-100% (100; 0 if reduced motion) | multiply `v` in `World.addTrauma`, and `kick` |
-| Camera moves | On / Off (Off if reduced motion) | `World.cine` (use the existing `reduceMotion` check) and `fovPunch` |
-| Hit-stop | On / Off (On) | `Game` (where `freeze` is set), cap at 0 |
-| Flashes | Full / Reduced / Off (Reduced if reduced motion) | `ui.whiteout` (k × 0.5 or 0), `World.tint` (× 0.5 or 0), toll ring colours, omen throb clamp (`telegraphs.js` raidwide), `#vignette.hurt` intensity |
-| Colour-blind omens | Off / Patterns / Patterns + high contrast (Off) | `omen()` `uPattern`, `uColor` remap of `RED`/`BLUE`/`OMEN` in telegraphs.js; `.pm .hpb i` and `.st` colours |
-| Boss voice | On / Off (On) | `ui.voice` (already checked in `bossLine`) |
-| Captions | Size S/M/L (M), background box On/Off (Off), hold time Auto | `.bossLine` font-size and background, duration in `bossLine` |
-| HUD text size | 100 / 125 / 150% (100) | `--hud-scale` on `body`, used in `.pm`, `.slot`, `.cast` |
-| Controls | Rebind every action; presets: WASD, Arrows + numpad, Left hand only (ESDF move, QWERT/AG actions) | `Input` keyed on `e.code` with a binding map |
-| Hold to attack | On / Off (On) | slot 1 already repeats while held; add a toggle for auto-weaponskill |
-| Vibration | On / Off (On) | `navigator.vibrate` calls in `Game` |
-
-Respect `prefers-reduced-motion` as the default for the motion and flash rows. Fix the CSS so reduced motion never hides content (issue 1).
+| Graphics | Auto/High/Medium/Low (Auto) | `World.setQuality`, applied outside fights. High: DPR ≤1.5 with 2048 soft shadows. Medium: DPR 1, 1024 PCF, 2 torch lights. Low: no shadows or torch lights, half particles |
+| Resolution scale | 50-100% (100) | `setPixelRatio`, live |
+| Screen shake | 0-100% (100; 0 with RM) | scale `v` and `kick` in `World.addTrauma` |
+| Camera moves | On/Off (Off with RM) | `World.cine`, `fovPunch` |
+| Hit-stop | On/Off (On) | where `Game` sets `freeze` |
+| Flashes | Full/Reduced/Off (Reduced with RM) | `ui.whiteout` k, `World.tint` k, toll ring colours, omen throb, `#vignette.hurt` |
+| Colour-blind omens | Off/Patterns/Patterns + contrast | `omen()` `uPattern`, `RED`/`BLUE` remap, HP and status chip colours |
+| Boss voice | On/Off | `ui.voice` |
+| Captions | S/M/L, background box, auto hold | `.bossLine` CSS, `bossLine()` timing |
+| HUD text | 100/125/150% | `--hud-scale` on `.pm`, `.slot`, `.cast` |
+| Controls | Rebind all; presets WASD, Arrows+numpad, Left-hand (WASD + Q/E/R/F/1-4/Space) | `Input` binding map on `e.code` |
+| Vibration | On/Off | `navigator.vibrate` calls in `Game` |

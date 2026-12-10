@@ -1,5 +1,6 @@
 // Scene, camera, lights and the Belfry arena.
 import * as THREE from 'three';
+import { opts, flashK } from '../options.js';
 import { ARENA_R, WAYMARKS, WAYMARK_R } from '../config.js';
 import { makeProp, makeInstanced } from './assets.js';
 import { makeLabel } from './fx.js';
@@ -63,19 +64,21 @@ export class World {
 
   // a camera move: { dist, height (multipliers on the normal offset), look (y to aim at), orbit (rad/s), focus {x,z}, dur, in, out }
   cine(shot) {
-    if (this.reduceMotion) return;
+    if (this.reduceMotion || !opts.camera) return;
     const c = this.cineShot;
     if (c && c.t < c.dur && (c.prio ?? 0) > (shot.prio ?? 0)) return;
     this.cineShot = { t: 0, ...shot };
   }
   addTrauma(v, dx = 0, dz = 0) {
+    v *= opts.shake;
+    if (v <= 0) return;
     this.trauma = Math.min(1, this.trauma + v);
     const l = Math.hypot(dx, dz); if (l > 0.01) this.kick.set((-dx / l) * v * 0.35, (-dz / l) * v * 0.35);
   }
   // drop every camera move, tint and shake (leaving a fight)
   resetFx() { this.cineShot = null; this.tintK = 0; this.fovK = 0; this.trauma = 0; this.camera.fov = this.baseFov; this.camera.updateProjectionMatrix(); }
-  fovPunch(k) { this.fovK = Math.max(this.fovK, k); }
-  tint(color, k = 1) { this.tintCol.setHex(color); this.tintK = k; }
+  fovPunch(k) { if (opts.camera) this.fovK = Math.max(this.fovK, k * Math.max(0.3, opts.shake)); }
+  tint(color, k = 1) { this.tintCol.setHex(color); this.tintK = k * (0.3 + 0.7 * flashK()); }
 
   _lights() {
     const hemi = new THREE.HemisphereLight(0xd8c9ff, 0x3a2140, 1.15);
@@ -259,7 +262,8 @@ export class World {
     // 2 = full, 1 = lower resolution + smaller shadows, 0 = no shadows
     this.quality = level;
     const dpr = devicePixelRatio || 1;
-    this.renderer.setPixelRatio(level >= 2 ? Math.min(dpr, 2) : level === 1 ? Math.min(dpr, 1.5) : Math.min(dpr, 1));
+    this.dprMax = level >= 2 ? Math.min(dpr, 1.5) : 1;
+    this.renderer.setPixelRatio(this.dprMax * (this.resScale ?? 1));
     this.torches?.forEach((tl, i) => { tl.light.visible = level >= 2 || i % 2 === 0; });
     this.renderer.shadowMap.enabled = level >= 1;
     this.sun.castShadow = level >= 1;
@@ -267,6 +271,9 @@ export class World {
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     this.resize();
   }
+
+  // live, no shader recompile: the auto-quality step used during fights
+  setResScale(k) { this.resScale = k; this.renderer.setPixelRatio((this.dprMax ?? Math.min(devicePixelRatio || 1, 1.5)) * k); this.resize(); }
 
   resize() {
     const c = this.renderer.domElement;

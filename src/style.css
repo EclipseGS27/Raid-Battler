@@ -21,7 +21,7 @@ kbd{display:inline-block;border:1px solid var(--line);border-bottom-width:3px;bo
 .err{color:#ff8a6b;min-height:1.2em;margin:4px 0}
 .row{display:flex;gap:10px;align-items:center;margin-top:12px}
 .row.wrap{flex-wrap:wrap}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.flashWord.show,.tollCount.show{opacity:1;transform:translate(-50%,-50%)}.phaseCard.show{opacity:1;transform:none}.introCard.show p,.introCard.show button{opacity:1}}
 
 .screen{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
 .screen.show{display:flex}
@@ -335,7 +335,7 @@ kbd{display:inline-block;border:1px solid var(--line);border-bottom-width:3px;bo
 /* ---- skin: Kenney Fantasy UI Borders (CC0) tinted brass, game-icons.net skill icons (CC BY 3.0) ---- */
 .whiteout{position:fixed;inset:0;background:#fff6e0;opacity:0;pointer-events:none;z-index:20}
 .whiteout.on{animation:whiteout .9s ease-out}
-@keyframes whiteout{0%{opacity:var(--k,1)}100%{opacity:0}}
+@keyframes whiteout{0%{opacity:0}13%{opacity:var(--k,1)}100%{opacity:0}}
 .slot .ic{display:block;width:28px;height:28px;position:relative;z-index:2;font-style:normal;margin-bottom:2px;filter:drop-shadow(0 1px 1px #000) drop-shadow(0 0 6px color-mix(in srgb,var(--c,#fff) 45%,transparent))}
 .slot .ic svg{display:block;width:100%;height:100%;fill:var(--c,#f6eef7)}
 .slot .ic:empty{display:none}
@@ -448,3 +448,22 @@ body.inFight.meDown #view{filter:saturate(.35) brightness(.85)}
 .introCard button{opacity:0;margin-top:10px}
 .introCard.show button{animation:introLine .8s ease-out 4.4s forwards}
 @keyframes introLine{0%{opacity:0;transform:translateY(10px);filter:blur(3px)}100%{opacity:1;transform:none;filter:none}}
+
+/* options */
+.opts{max-width:620px}
+.optGrid{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.optRow{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.optRow>span{font-weight:700}
+.optRow small{display:block;font-weight:400;font-size:12px;color:var(--mute)}
+.optRow .seg{flex-shrink:0}
+body.capBox .bossLine{background:rgba(10,4,12,.78);padding:6px 16px 8px;border-radius:10px}
+.hud .party,.hud .hotbar,.hud .bossBar,.hud .bossLine{zoom:var(--hud,1)}
+
+/* Story's lesson card (time slows while it is up) */
+.teach{position:absolute;left:50%;top:150px;transform:translateX(-50%);max-width:min(560px,90vw);padding:10px 20px 12px;border-radius:12px;background:rgba(16,8,22,.9);border:2px solid var(--brass2);box-shadow:0 0 0 4px rgba(255,208,77,.15),0 10px 30px rgba(0,0,0,.6);text-align:center;opacity:0;pointer-events:none;transition:opacity .25s}
+.teach.show{opacity:1}
+.teach small{display:block;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--brass2)}
+.teach b{display:block;font-size:22px;color:#fff;margin-top:2px}
+.teach span{display:block;font-size:15px;color:#ffe9d2;margin-top:2px}
+.teach b+span+b{margin-top:8px}
+body.inFight.teaching #view{filter:saturate(.55)}

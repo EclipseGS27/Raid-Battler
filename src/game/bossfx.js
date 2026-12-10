@@ -5,6 +5,7 @@ import { ARENA_R } from '../config.js';
 import { DIR4 } from '../util/math.js';
 import { FX } from './vfx.js';
 import { IMPACT } from './boss.js';
+import { flashK } from '../options.js';
 import { audio } from '../audio/audio.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -166,8 +167,9 @@ export class BossFx {
       case 'enrage':
         audio.sfxAt('b_final');
         this._burst(1.6, 0xff2a00);
-        for (let k = 0; k < 6; k++) v.after(k * 0.09, () => v.ring(V(0, 0, 0), { r0: 1, r1: ARENA_R + 3, dur: 0.7, color: k % 2 ? 0xffffff : 0xff2a00, alpha: 1 }));
-        this.g.ui.whiteout?.(0.9);
+        // three warm rings, 0.35 s apart, one colour: weight without a strobe (WCAG 2.3.1)
+        for (let k = 0; k < 3; k++) v.after(k * 0.35, () => v.ring(V(0, 0, 0), { r0: 1, r1: ARENA_R + 3, dur: 0.9, color: 0xff5a1a, alpha: 0.85 * (0.4 + 0.6 * flashK()) }));
+        this.g.ui.whiteout?.(0.6);
         W.addTrauma(1);
         break;
       default: break;

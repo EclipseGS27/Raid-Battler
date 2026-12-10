@@ -199,7 +199,7 @@ export class Vfx {
     this.rockMat = new THREE.MeshStandardMaterial({ color: 0x6d6178, roughness: 1, flatShading: true });
     this.bronzeMat = new THREE.MeshStandardMaterial({ color: 0xc18a2c, metalness: 0.8, roughness: 0.35, flatShading: true, emissive: 0x3a1a04 });
     // three flash lights, always in the scene (changing the light count would recompile every material)
-    this.lights = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffffff, 0, 12, 1.8); l.position.set(0, -50, 0); scene.add(l); return { l, t: 1, dur: 1, i0: 0 }; });
+    this.lights = [0, 1].map(() => { const l = new THREE.PointLight(0xffffff, 0, 12, 1.8); l.position.set(0, -50, 0); scene.add(l); return { l, t: 1, dur: 1, i0: 0 }; });
     this.li = 0;
   }
 
@@ -429,7 +429,9 @@ export class Vfx {
   }
   _kill(obj) {
     this.scene.remove(obj);
-    obj.traverse((o) => { if (o.material) { o.material.dispose(); } if (o.userData.ownGeo) o.geometry.dispose(); });
+    // the material is left to GC, not disposed: disposing the last material of a shader variant makes
+    // three.js delete its GL program, and the next effect recompiles it mid-fight (a hitch twice a second)
+    obj.traverse((o) => { if (o.userData.ownGeo) o.geometry.dispose(); });
   }
   clear() {
     for (const it of this.items) this._kill(it.obj);

@@ -31,6 +31,7 @@
     </div>
     <div class="row">
       <button class="ghost" id="bHow">How to play</button>
+      <button class="ghost" id="bOpts">Options</button>
       <button class="ghost" id="bMute">Sound on</button>
     </div>
   </div>
@@ -105,6 +106,7 @@
   <div class="flashWord" id="flashWord"></div>
   <div class="whiteout" id="whiteout"></div>
   <div class="phaseCard" id="phaseCard"><b></b><span></span></div>
+  <div class="teach" id="teach"></div>
   <div class="countdown" id="countdown"></div>
   <div class="downNote" id="downNote"><b id="downWhy">DOWN</b><span id="downTip"></span><small id="downHelp"></small></div>
   <div class="toasts" id="toasts"></div>
@@ -147,6 +149,15 @@
     </div>
   </div>
 </section>
+
+<div class="modal" id="optsModal">
+  <div class="panel wide opts">
+    <h2>Options</h2>
+    <div class="optGrid" id="optGrid"></div>
+    <p class="muted tiny">Graphics changes apply on the title screen. "Auto" lowers the resolution when the frame rate drops.</p>
+    <div class="row"><button id="bOptsClose">Done</button></div>
+  </div>
+</div>
 
 <div class="modal" id="howModal">
   <div class="panel wide">

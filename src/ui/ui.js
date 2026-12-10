@@ -3,6 +3,7 @@ import { CLASSES, CLASS_IDS, ARENA_R, DIFFS, GCD, SECOND_WIND } from '../config.
 import { MECH_NAMES, mechName } from '../sim/fight.js';
 import { fmtTime, esc, DIR4 } from '../util/math.js';
 import { audio } from '../audio/audio.js';
+import { opts as OPTS, flashK } from '../options.js';
 import { icon } from './skin.js';
 
 const $ = (id) => document.getElementById(id);
@@ -89,12 +90,21 @@ export class UI {
   // the Warden speaks: a caption, voiced for the big moments; a shout is a named attack (short, loud)
   bossLine(text, opts = {}) {
     const el = $('bossLine');
-    if (opts.voice && this.voice !== false) audio.speak?.(text, { voice: 'deep', rate: /[A-Z]{3,}/.test(text) ? 0.72 : 0.8, pitch: 0.2, boss: true });
+    if (opts.voice && this.voice !== false && OPTS.voice) audio.speak?.(text, { voice: 'deep', rate: /[A-Z]{3,}/.test(text) ? 0.72 : 0.8, pitch: 0.2, boss: true });
     if (opts.voice) this.voicedUntil = performance.now() + Math.max(3200, text.length * 75);
     el.innerHTML = `<small>The Bell Warden</small>${esc(text)}`;
     el.className = 'bossLine' + (opts.shout ? ' shout' : '');
     void el.offsetWidth; el.classList.add('show');
     clearTimeout(this.lineTimer); this.lineTimer = setTimeout(() => el.classList.remove('show'), opts.shout ? 2200 : Math.max(3200, text.length * 70));
+  }
+  // Story's lesson card: [[name, what to do], ...]; null hides it
+  teach(list) {
+    const el = $('teach'); if (!el) return;
+    document.body.classList.toggle('teaching', !!list);
+    if (!list) { el.classList.remove('show'); return; }
+    el.innerHTML = `<small>New attack</small>${list.map(([n, d]) => `<b>${esc(n)}</b><span>${esc(d)}</span>`).join('')}`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    audio.sfxAt?.('lbready');
   }
   // a bot's speech bubble over its name tag; positions follow the hero each frame (updateBarks)
   bark(hero, text) {
@@ -142,6 +152,7 @@ export class UI {
   // a full-screen flash (the Final Toll, the bell bursting)
   whiteout(k = 1) {
     const el = $('whiteout'); if (!el) return;
+    k = Math.min(0.6, k) * flashK(); if (k <= 0.02) return;
     el.style.setProperty('--k', k); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
   }
   flashSlot(k, kind) {
@@ -274,7 +285,7 @@ export class UI {
     const hits = g.st.reduce((a, s) => a + s.hits, 0);
     // grade: clear, speed, clean play
     let score = win ? 62 : Math.max(0, 50 - pct / 2);
-    score += Math.max(0, 22 - hits * 1.5) - deaths * 4 + (win ? Math.max(0, (240 - g.t) / 5) : 0);
+    score += Math.max(0, 22 - hits * 1.5) - deaths * 4 + (win ? Math.max(0, (240 - (g.endT ?? g.t)) / 5) : 0);
     const grade = score >= 92 ? 'S' : score >= 78 ? 'A' : score >= 62 ? 'B' : score >= 40 ? 'C' : 'D';
     this.lastGrade = win ? grade : `${Math.round(pct)}%`;
     // a clear gets a letter after a beat of suspense; a wipe shows how far you got, not a scolding
@@ -285,7 +296,7 @@ export class UI {
     const done = 1 - pct / 100, best = g.s.best;
     $('resProgFill').style.width = `${(done * 100).toFixed(1)}%`;
     const pb = $('resProgBest'); pb.style.display = best != null && !win ? '' : 'none'; if (best != null) pb.style.left = `${100 - best}%`;
-    $('resProgText').textContent = win ? `Cleared at ${fmtTime(g.t)} · ${Math.max(0, Math.round(g.enrageAt - g.t))} s before the Final Toll`
+    $('resProgText').textContent = win ? `Cleared at ${fmtTime(g.endT ?? g.t)} · ${Math.max(0, Math.round(g.enrageAt - (g.endT ?? g.t)))} s before the Final Toll`
       : best == null ? `First pull: the Warden is ${(100 - pct).toFixed(1)}% of the way down`
       : pct < best ? `New best! ${(best - pct).toFixed(1)}% further than ever` : `Best pull: Warden at ${best.toFixed(1)}%`;
     // what killed us (or how the clear went), in plain words
@@ -307,8 +318,8 @@ export class UI {
     const lastDown = g.st.map((s, i) => ({ s, i })).filter((x) => x.s.lastHitBy).map((x) => `${g.members[x.i].name}: ${x.s.lastHitBy}`);
     const mode = g.s.mode === 'daily' ? 'Daily Toll' : g.diff.name;
     $('resSub').textContent = win
-      ? `${mode} · pull ${pull} · cleared in ${fmtTime(g.t)} · ${deaths} fall${deaths === 1 ? '' : 's'}`
-      : `${mode} · pull ${pull}${pull > 1 ? ` · the hour has turned back ${pull - 1} time${pull > 2 ? 's' : ''}` : ''} · the Warden had ${pct.toFixed(1)}% left at ${fmtTime(g.t)}${g.s.best != null ? ` · best ${g.s.best.toFixed(1)}%` : ''}`;
+      ? `${mode} · pull ${pull} · cleared in ${fmtTime(g.endT ?? g.t)} · ${deaths} fall${deaths === 1 ? '' : 's'}`
+      : `${mode} · pull ${pull}${pull > 1 ? ` · the hour has turned back ${pull - 1} time${pull > 2 ? 's' : ''}` : ''} · the Warden had ${pct.toFixed(1)}% left at ${fmtTime(g.endT ?? g.t)}${g.s.best != null ? ` · best ${g.s.best.toFixed(1)}%` : ''}`;
     // awards: funny, specific, earned
     const aw = [];
     const by = (f) => g.st.map((s, i) => ({ i, v: f(s, i) })).sort((a, b) => b.v - a.v)[0];

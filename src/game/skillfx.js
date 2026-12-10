@@ -359,7 +359,7 @@ export class SkillFx {
 
   // Bronze Wall: a dome over the whole arena that lasts as long as the buff
   _dome(until) {
-    if (this.dome) { this.v.scene.remove(this.dome); this.dome.traverse((o) => o.material?.dispose()); }
+    if (this.dome) { this.v.scene.remove(this.dome); }
     const geo = new THREE.SphereGeometry(ARENA_R + 0.8, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2);
     const shell = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: COL.guard, transparent: true, opacity: 0.08, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     const wire = new THREE.Mesh(new THREE.IcosahedronGeometry(ARENA_R + 0.85, 3), new THREE.MeshBasicMaterial({ color: 0x9fd0ff, wireframe: true, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -393,7 +393,7 @@ export class SkillFx {
       this.dome.children[0].material.opacity = 0.08 * a * (1 + 0.3 * Math.sin(this.domeT * 4));
       this.dome.children[1].material.opacity = 0.07 * a;
       this.dome.children[1].rotation.y += dt * 0.1;
-      if (left <= 0) { v.scene.remove(this.dome); this.dome.traverse((o) => o.material?.dispose()); this.dome = null; }
+      if (left <= 0) { v.scene.remove(this.dome); this.dome = null; }
     }
   }
   dispose() { if (this.dome) { this.v.scene.remove(this.dome); this.dome = null; } }

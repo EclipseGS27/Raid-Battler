@@ -7,6 +7,7 @@
 // The Caller sees every mechanic `callerLead` seconds early, in full detail (names on towers,
 // who is targeted). Everyone else sees the standard warning.
 import * as THREE from 'three';
+import { opts } from '../options.js';
 import { ARENA_R, CLASSES } from '../config.js';
 import { TEAM_LEAD } from '../sim/fight.js';
 import { DIR4 } from '../util/math.js';
@@ -22,7 +23,7 @@ varying vec2 vUv;
 void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const OMEN_FS = /* glsl */`
 uniform vec3 uColor; uniform vec3 uRim;
-uniform float uR, uInner, uHalf, uProg, uAlpha, uTime, uFlash, uInward;
+uniform float uR, uInner, uHalf, uProg, uAlpha, uTime, uFlash, uInward, uPattern;
 varying vec2 vUv;
 void main() {
   vec2 p = vUv * 2.0 - 1.0;
@@ -42,16 +43,23 @@ void main() {
   float bands = 0.5 + 0.5 * sin(f * uR * 1.6 - uTime * 2.4);
   vec3 col = mix(uColor, uRim, clamp(rim + front * 0.7 + glow * 0.3, 0.0, 1.0));
   float a = 0.13 + 0.24 * glow + 0.13 * filled + 0.05 * bands * filled + rim * 0.8 + front * 0.4;
+  // colour-blind omens: diagonal stripes mark every damage area, whatever its hue
+  float stripe = step(0.5, fract((p.x + p.y) * uR * 0.35));
+  a += uPattern * stripe * 0.2 * (1.0 - rim);
   a = a * uAlpha + uFlash * (0.3 + 0.45 * glow);
   col = mix(col, vec3(1.0, 0.96, 0.88), uFlash * 0.55);
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
 }`;
 const PLANE = flat(new THREE.PlaneGeometry(2, 2));
+const PATTERN = { value: opts.patterns ? 1 : 0 };
+export function setOmenPatterns(on) { PATTERN.value = on ? 1 : 0; }
 function omen({ R, inner = 0, half = false, inward = false, color = OMEN, rim = OMEN_RIM }) {
+  if (opts.patterns && color === RED) { color = 0xff3d7f; rim = 0xffffff; }
   const m = new THREE.ShaderMaterial({
     vertexShader: OMEN_VS, fragmentShader: OMEN_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
     polygonOffset: true, polygonOffsetFactor: -2,
     uniforms: {
+      uPattern: PATTERN,
       uColor: { value: new THREE.Color(color) }, uRim: { value: new THREE.Color(rim) },
       uR: { value: R }, uInner: { value: inner / R }, uHalf: { value: half ? 1 : 0 }, uInward: { value: inward ? 1 : 0 },
       uProg: { value: 0 }, uAlpha: { value: 1 }, uTime: { value: 0 }, uFlash: { value: 0 },
@@ -146,7 +154,7 @@ export class Telegraphs {
     const a = this.active.get(id);
     if (!a) return;
     this.scene.remove(a.group);
-    a.group.traverse((o) => { if (o.material) o.material.dispose(); if (o.userData.dispose) o.userData.dispose(); });
+    a.group.traverse((o) => { if (o.userData.dispose) o.userData.dispose(); }); /* materials are not disposed: keeps the shader program cached (see Vfx._kill) */
     this.active.delete(id);
   }
 
@@ -295,7 +303,7 @@ export class Telegraphs {
         // raidwide: the whole floor glows red and throbs
         const o = omen({ R: ARENA_R + 0.6, color: RED, rim: 0xff9a6a });
         G.add(o); G.position.y = 0.04;
-        return { group: G, update: (k, after, c, since) => { driveOmen(o, k, since, now()); o.material.uniforms.uAlpha.value *= 0.55 + 0.45 * Math.sin(performance.now() / 90); } };
+        return { group: G, update: (k, after, c, since) => { driveOmen(o, k, since, now()); o.material.uniforms.uAlpha.value *= 0.85 + 0.15 * Math.sin(performance.now() / 160); } };
       }
       default: return null;
     }

@@ -16,6 +16,7 @@ import { Telegraphs } from './telegraphs.js';
 import { Fx } from './fx.js';
 import { Hero, Add } from './actors.js';
 import { audio } from '../audio/audio.js';
+import { opts as OPTS, flashK } from '../options.js';
 import { net } from '../net/net.js';
 import { dist, clamp } from '../util/math.js';
 
@@ -114,6 +115,18 @@ const BARKS = {
   },
 };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+// Story teaches: the first time each attack is cast, time slows and one plain sentence says what to do
+const TEACH = {
+  cleave: ['Clapper Sweep', 'Half the arena is about to be hit. Stand on the side WITHOUT the glow.'],
+  rev: ['Backswing', 'Blue sweep: it hits the OTHER half. Stand IN the blue side.'],
+  out: ['Bronze Slam', 'The ground around the bell explodes. Get OUT, away from the bell.'],
+  in: ['Edge Peal', 'The outer ring explodes. Get IN, right next to the bell.'],
+  spread: ['Discord', 'Everyone gets a circle. Spread out so no circles touch.'],
+  stack: ['Concord', 'One player is marked. Everyone stand on them to share the hit.'],
+  towers: ['Belfry Pillars', 'Stand in a glowing pillar, one player each. An empty pillar hurts everyone.'],
+  buster: ['Stonefist', 'A huge hit on the marked player. The Guard takes it; everyone else stays clear.'],
+  adds: ['Call to the Ropes', 'Skeletons walk to the bell. Kill them before they reach it.'],
+};
 
 export class Game {
   // setup: { seed, diff, pull, best, members:[{id,name,cls,bot}], startAt (ms, my clock), myIndex, ownsBots, online, timeScale, autoplay }
@@ -169,6 +182,7 @@ export class Game {
     this.replayAcc = 0;
     this.announced = new Set();
     this.evSeen = new Set();      // network events already applied
+    this.seenAt = [];             // fight time each remote member was last heard from
     this.wallUntil = -99;          // Guard Limit Break, party-wide
     this.freeze = 0;
     this.mechFails = 0;
@@ -178,6 +192,7 @@ export class Game {
   }
 
   // ---------- helpers ----------
+  get leader() { return this._leader ??= Math.max(0, this.members.findIndex((m) => !m.bot)); }
   owns(i) { return i === this.me || (this.s.ownsBots && this.members[i].bot); }
   alive(i) { return !this.st[i].down; }
   def(i) { return CLASSES[this.members[i].cls]; }
@@ -195,6 +210,8 @@ export class Game {
   // ---------- main update ----------
   update(rawDt) {
     let tNow;
+    if (this.teachUntil && performance.now() < this.teachUntil) this.s.startAt += Math.min(rawDt, 0.5) * 650;
+    else if (this.teachUntil) { this.teachUntil = 0; this.ui.teach?.(null); }
     if (this.timeScale === 1) tNow = (Date.now() - this.s.startAt) / 1000;
     else { this._simT = (this._simT ?? Math.max((Date.now() - this.s.startAt) / 1000, -4)) + Math.min(rawDt, 0.25) * this.timeScale; tNow = this._simT; }
     if (this.tPrev == null) this.tPrev = tNow - 1 / 60;
@@ -252,6 +269,17 @@ export class Game {
     if (this.s.firstEver) return BOSS_LINES.intro;
     if (wipes >= 1) { const k = Object.keys(BOSS_LINES.pullN).map(Number).filter((n) => n <= wipes).pop(); return BOSS_LINES.pullN[k]; }
     return this.diffId === 'savage' ? BOSS_LINES.savage.pull : BOSS_LINES.pull;
+  }
+
+  // Story, solo: a new attack slows time for a moment and explains itself
+  _teach(g) {
+    if (this.diffId !== 'story' || this.s.online || this.timeScale !== 1 || this.over) return;
+    const keys = g.mechs.map((m) => (m.kind === 'cleave' && m.rev ? 'rev' : m.kind === 'inout' ? (m.out ? 'out' : 'in') : m.kind)).filter((k) => TEACH[k]);
+    const fresh = keys.filter((k) => !(this.taught ||= new Set()).has(k));
+    if (!fresh.length) return;
+    fresh.forEach((k) => this.taught.add(k));
+    this.teachUntil = performance.now() + 2600 + 900 * (fresh.length - 1);
+    this.ui.teach?.(fresh.map((k) => TEACH[k]));
   }
 
   // a named-attack shout as the cast starts (not on Story, where the cast bar teaches in plain words)
@@ -601,7 +629,7 @@ export class Game {
       // freeze tower picks when the cast starts, so bots commit to one
       if (t >= g.t - lead && !this.towerOwners.has(g.idx) && g.mechs.some((m) => m.kind === 'towers')) this.towerOwners.set(g.idx, assignTowers(g.mechs.find((m) => m.kind === 'towers'), this.st, this.st.map((s) => !s.down), towerExclude(g, this.members)));
       // the marker / omen appears: FFXIV-style cue sound
-      if (!this.animated.has(g.idx + 'm') && t >= g.t - lead && t < g.t) { this.animated.add(g.idx + 'm'); this.bossFx.cast(this.described(g)); this._castShout(g); }
+      if (!this.animated.has(g.idx + 'm') && t >= g.t - lead && t < g.t) { this.animated.add(g.idx + 'm'); this.bossFx.cast(this.described(g)); this._castShout(g); this._teach(g); }
       if (!this.animated.has(g.idx + 'c') && t >= g.t - 2 && t < g.t) {
         this.animated.add(g.idx + 'c');
         const leadM = g.mechs.find((m) => ['cleave', 'buster', 'inout'].includes(m.kind)) ?? g.mechs[0];
@@ -805,14 +833,20 @@ export class Game {
       const p = addPosition(a.add, a.spawnT, this.t);
       const hp = a.add.hp - this.addDamage(id);
       if (hp <= 0) { a.dead = true; a.ent.die(); audio.sfxAt('skdie'); this.fx.dust(p.x, p.z, 8, 0xe8e2d6); continue; }
-      if (p.k >= 1) {
-        a.arrived = true; a.ent.die();
-        this.enrageAt = Math.max(this.t + 12, this.enrageAt - 10);
-        audio.sfxAt('toll', { big: true }); this.fx.shockwave(0, 0, 1, ARENA_R, 0.8, 0xb07dff);
-        this.ui.toast('A skeleton rang the bell: everyone hurt, enrage 10 s sooner', 'bad');
-        for (let i = 0; i < this.n; i++) if (this.owns(i)) this._damage(i, DMG.addRing * this.diff.dmg, 'a skeleton reached the bell', null);
-      }
+      // online, only the leader decides that a skeleton got through (one enrage timer for everyone)
+      if (p.k >= 1 && (!this.s.online || this.me === this.leader)) {
+        if (this.s.online) this._ev(this.me, { k: 'ring', id });
+        this._addRang(id);
+      } else if (p.k >= 1.25) { a.arrived = true; a.ent.die(); }   // a follower's copy: wait for the leader's word
     }
+  }
+  _addRang(id) {
+    const a = this.adds.get(id); if (!a || a.rang) return;
+    a.rang = a.arrived = true; if (!a.dead) a.ent.die(); a.dead = true;
+    this.enrageAt = Math.max(this.t + 12, this.enrageAt - 10);
+    audio.sfxAt('toll', { big: true }); this.fx.shockwave(0, 0, 1, ARENA_R, 0.8, 0xb07dff);
+    this.ui.toast('A skeleton rang the bell: everyone hurt, enrage 10 s sooner', 'bad');
+    for (let i = 0; i < this.n; i++) if (this.owns(i)) this._damage(i, DMG.addRing * this.diff.dmg, 'a skeleton reached the bell', null);
   }
 
   _raise(i, frac) {
@@ -873,7 +907,7 @@ export class Game {
 
   _end(kind) {
     if (this.over) return;
-    this.over = kind;
+    this.over = kind; this.endT = this.t;
     try { this.s.onOver?.(this); } catch (e) { console.error(e); }
     this.overT = 0;
     this.tele.clear();
@@ -922,14 +956,24 @@ export class Game {
       const pr = p.presence;
       if (!pr || pr.f !== this.s.seed) continue;
       const idx = this.members.findIndex((m) => m.id === p.peer);
-      if (idx >= 0 && Array.isArray(pr.s)) this._applyRemote(idx, pr);
+      if (idx >= 0 && Array.isArray(pr.s)) { this._applyRemote(idx, pr); this.seenAt[idx] = this.t; }
       if (Array.isArray(pr.b) && this.members.some((m) => m.bot && m.owner === p.peer)) {
-        for (const [i, pk] of pr.b) if (this.members[i]?.bot && pk && Array.isArray(pk.s)) this._applyRemote(i, pk);
+        for (const [i, pk] of pr.b) if (this.members[i]?.bot && pk && Array.isArray(pk.s)) { this._applyRemote(i, pk); this.seenAt[i] = this.t; }
+      }
+    }
+    if (this.t < 3 || this.over) return;
+    for (let i = 0; i < this.n; i++) {
+      if (this.owns(i) || this.st[i].gone) continue;
+      if (this.t - (this.seenAt[i] ?? 0) > 3) {
+        const s = this.st[i]; s.gone = true;
+        if (!s.down) { s.down = true; s.hp = 0; this.heroes[i].setDown(true); }
+        this.ui.toast(`${this.members[i].name} left the fight`, 'warn');
       }
     }
   }
   _applyRemote(i, pr) {
     const s = this.st[i];
+    if (s.gone) { s.gone = false; }
     const [x, z, rot, moving, down, hp, ak] = pr.s;
     s.x = +x || 0; s.z = +z || 0; s.rot = +rot || 0; s.moving = !!moving; s.hp = +hp || 0;
     if (!!down !== s.down) { s.down = !!down; this.heroes[i].setDown(s.down); if (s.down) { audio.sfxAt('ko'); this.ui.toast(`${this.members[i].name} is down`, 'bad'); } else audio.sfxAt('revive'); }
@@ -951,6 +995,7 @@ export class Game {
       if (ev.k === 'heal' && this.owns(ev.tgt) && !this.st[ev.tgt]?.down) { const o = this.st[ev.tgt]; o.hp = Math.min(o.maxHp, o.hp + (+ev.amt || 0)); this.fx.number(o.x, 2.6, o.z, `+${ev.amt}`, '#7dffc4', 0.9); }
       else if (ev.k === 'raise' && this.owns(ev.tgt)) this._raise(ev.tgt, 0.5);
       else if (ev.k === 'lb' && CLASSES[ev.cls]) this._lbEffect(i, ev.cls, +ev.t || this.t);
+      else if (ev.k === 'ring' && typeof ev.id === 'string') this._addRang(ev.id);
       else if (ev.k === 'fx') this.skillFx.skill(i, ev.s, typeof ev.tgt === 'number' ? ev.tgt : -1);
     }
   }
@@ -966,6 +1011,7 @@ export class Game {
     const t = this.t;
     this.ui.updateBarks?.(this.world.camera);
     let dt = rawDt;
+    if (!OPTS.hitstop) this.freeze = 0;
     if (this.freeze > 0) { this.freeze -= rawDt; dt = rawDt * 0.05; }
     else if (this.slowmo > 0) { this.slowmo -= rawDt; dt = rawDt * 0.3; }
     for (let i = 0; i < this.n; i++) {
